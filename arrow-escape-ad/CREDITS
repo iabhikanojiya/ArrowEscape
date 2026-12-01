@@ -1,0 +1,22 @@
+Arrow Escape — 20 s ad (Microgame Frenzy style). All picture, animation and score made in code.
+
+YOUR MATERIAL
+- App icon (assets/icon.png): Arrow Escape's own artwork, from the app's assets/images/app_icon.png.
+- "Get it on Google Play" badge (assets/gplay_badge.png): Google's official artwork, unaltered, from
+  https://play.google.com/intl/en_us/badges/ , used per Google's badge guidelines.
+  Google Play and the Google Play logo are trademarks of Google LLC.
+
+MUSIC (original score, audio/score.py)
+- Drums: "MuldjordKit" by Lars Muldjord (drumgizmo.org), FreePats version, licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/)
+- Samples (CC0): Karoryfer Samples / sfzinstruments (alto sax), VS Chamber Orchestra: Community Edition
+  (Versilian Studios: trumpet, trombone, horn), Versilian Community Sample Library (Versilian Studios:
+  glockenspiel, xylophone, vibraphone).
+- Synthesised in numpy: bass, pulse-wave arpeggio, saw synth, all sound effects.
+
+VOICE
+- Host: Kokoro TTS (kokoro-onnx, Apache 2.0), voice "am_puck". Synthetic voice, generated locally.
+
+FONTS (SIL Open Font License 1.1, files in fonts/)
+- Titan One (Rodrigo Fuenzalida), Lilita One (Juan Montoreano), Fredoka (Milena Brandão),
+  Press Start 2P (CodeMan38), Gochi Hand (Huerta Tipográfica), Monoton (Vernon Adams).

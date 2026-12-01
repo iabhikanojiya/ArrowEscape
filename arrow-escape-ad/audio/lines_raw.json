@@ -1,0 +1,48 @@
+[
+ {
+  "id": "v_escape1",
+  "text": "Escape! Go.",
+  "voice": "am_puck",
+  "speed": 1.1,
+  "cut": "escape"
+ },
+ {
+  "id": "v_tap",
+  "text": "Tap it!",
+  "voice": "am_puck",
+  "speed": 1.05
+ },
+ {
+  "id": "v_slide",
+  "text": "Slide! Go.",
+  "voice": "am_puck",
+  "speed": 1.1,
+  "cut": "slide"
+ },
+ {
+  "id": "v_speed",
+  "text": "Speed up!",
+  "voice": "am_puck",
+  "speed": 1.15
+ },
+ {
+  "id": "v_clear",
+  "text": "Clear! Go.",
+  "voice": "am_puck",
+  "speed": 1.1,
+  "cut": "clear"
+ },
+ {
+  "id": "v_escape2",
+  "text": "Escape! Go.",
+  "voice": "am_puck",
+  "speed": 1.05,
+  "cut": "escape"
+ },
+ {
+  "id": "v_download",
+  "text": "Download now!",
+  "voice": "am_puck",
+  "speed": 1.05
+ }
+]

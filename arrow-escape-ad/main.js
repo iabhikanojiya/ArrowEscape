@@ -1,0 +1,11 @@
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+await Promise.all(['80px Titan', '40px Lilita', '8px Press', '40px Gochi', '40px Monoton', '700 40px Fredoka', '500 40px Fredoka'].map(f => document.fonts.load(f)));
+const film = await import('./film.js');
+await film.loadImages();
+window.DUR = film.DUR;
+window.EV = film.events();
+window.SRT = film.srtCues();
+window.VOICE = film.VOICE;
+window.TEXTS = t => film.texts(t);
+window.render = t => film.renderFilm(g, t);
+window.READY = true;

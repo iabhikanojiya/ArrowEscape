@@ -19,6 +19,7 @@ import '../../services/audio/audio_service.dart';
 import '../../services/economy/economy_service.dart';
 import '../../services/haptics/haptic_service.dart';
 import '../../services/hints/hint_service.dart';
+import '../../services/storage/level_progress_service.dart';
 import '../../services/storage/storage_service.dart';
 import '../../services/analytics_service.dart';
 import '../../services/tips_service.dart';
@@ -40,7 +41,8 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> {
+class _GameScreenState extends State<GameScreen>
+    with WidgetsBindingObserver {
   PuzzleEngine? _engine;
   Level? _level;
 
@@ -69,11 +71,12 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.level != null) {
       _level = widget.level;
       _engine = PuzzleEngine(boardSize: _level!.gridSize)..loadLevel(_level!);
-      _loading = false;
       _lives = 3;
+      _restoreSavedProgress();
       _levelStartTime = DateTime.now();
       AnalyticsService.logLevelStarted(widget.levelNumber);
       AnalyticsService.setCrashlyticsContext(
@@ -97,13 +100,13 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _level = level;
       _engine = PuzzleEngine(boardSize: level.gridSize)..loadLevel(level);
-      _loading = false;
       _lives = 3;
       _completionRewardGranted = false;
       _isShowingCompletion = false;
       _isShowingOutOfLives = false;
       _levelStartTime = DateTime.now();
     });
+    await _restoreSavedProgress();
     AnalyticsService.logLevelStarted(widget.levelNumber);
     final coins = await _economy.getCoins().catchError((_) => 0);
     AnalyticsService.setCrashlyticsContext(
@@ -114,6 +117,44 @@ class _GameScreenState extends State<GameScreen> {
     AnalyticsService.logCrashlytics(
       'level_started level=${widget.levelNumber}',
     );
+  }
+
+  /// Resumes a level the player left mid-way (back button, app closed or
+  /// killed). Keeps the spinner up until the saved board is re-applied.
+  Future<void> _restoreSavedProgress() async {
+    final saved = await LevelProgressService.load(widget.levelNumber);
+    if (!mounted) return;
+    setState(() {
+      if (saved != null && _level != null) {
+        final ok = _game.restoreProgress(_level!, saved.removedPathIds);
+        _lives = ok ? saved.lives : 3;
+        if (!ok) unawaited(LevelProgressService.clear(widget.levelNumber));
+      }
+      _loading = false;
+    });
+  }
+
+  /// Saves the current board + lives so the level can be resumed later.
+  void _persistProgress() {
+    if (_loading || _engine == null || _completionRewardGranted) return;
+    if (_game.isLevelComplete) return;
+    unawaited(
+      LevelProgressService.save(
+        widget.levelNumber,
+        removedPathIds: _game.removedPathIds,
+        lives: _lives,
+      ),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _persistProgress();
+    }
   }
 
   void _clearHint({bool notify = true}) {
@@ -151,6 +192,7 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _lives--;
     });
+    _persistProgress();
     AnalyticsService.logArrowBlocked(widget.levelNumber);
     AnalyticsService.logLifeLost(widget.levelNumber);
     AnalyticsService.setCrashlyticsContext(
@@ -246,6 +288,7 @@ class _GameScreenState extends State<GameScreen> {
       setState(() {
         _lives = (_lives + 1).clamp(0, 3);
       });
+      _persistProgress();
       HapticService.success();
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -289,12 +332,15 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {});
     if (levelJustCompleted) {
       _handleLevelComplete();
+    } else {
+      _persistProgress();
     }
   }
 
   Future<void> _handleLevelComplete() async {
     if (_completionRewardGranted) return;
     _completionRewardGranted = true;
+    unawaited(LevelProgressService.clear(widget.levelNumber));
     final durationSeconds = _levelStartTime != null
         ? DateTime.now().difference(_levelStartTime!).inSeconds
         : 0;
@@ -421,6 +467,7 @@ class _GameScreenState extends State<GameScreen> {
       _completionRewardGranted = false;
       _isShowingOutOfLives = false;
     });
+    _persistProgress();
     _hintTimer?.cancel();
   }
 
@@ -430,6 +477,7 @@ class _GameScreenState extends State<GameScreen> {
     AudioService.instance.play(GameSound.button);
     _clearHint(notify: false);
     setState(() => _game.undo());
+    _persistProgress();
   }
 
   Future<PuzzlePath?> _findHint() async {
@@ -577,6 +625,8 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _persistProgress();
     _hintTimer?.cancel();
     _outOfLivesTimer?.cancel();
     super.dispose();

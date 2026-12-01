@@ -18,7 +18,7 @@ class PlayGamesService {
 
   /// "Coins Earned" leaderboard ID from Play Console
   /// (Play Games Services > Leaderboards).
-  static const String coinsEarnedLeaderboardId = 'CgkIr4bigc8GEAIAQ';
+  static const String coinsEarnedLeaderboardId = 'CgkIr4bigc8GEAIQAQ';
 
   static const String _lastSubmittedKey = 'play_games_last_submitted_coins';
 

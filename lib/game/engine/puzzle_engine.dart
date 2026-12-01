@@ -5,8 +5,13 @@ import '../path/path_collision_service.dart';
 class GameStateSnapshot {
   final List<PuzzlePath> paths;
   final int moveCount;
+  final List<String> removedOrder;
 
-  GameStateSnapshot({required this.paths, required this.moveCount});
+  GameStateSnapshot({
+    required this.paths,
+    required this.moveCount,
+    required this.removedOrder,
+  });
 }
 
 class PuzzleEngine {
@@ -14,6 +19,7 @@ class PuzzleEngine {
 
   List<PuzzlePath> _paths = [];
   int _moveCount = 0;
+  List<String> _removedOrder = [];
   bool _isLevelComplete = false;
   bool _isAnimating = false;
   String? _animatingPathId;
@@ -30,15 +36,39 @@ class PuzzleEngine {
   bool get isAnimating => _isAnimating;
   String? get animatingPathId => _animatingPathId;
   bool get hasPaths => _paths.isNotEmpty;
+  /// IDs of escaped paths, in the order they escaped. Replaying this list
+  /// with [restoreProgress] rebuilds the exact board (and undo history).
+  List<String> get removedPathIds => List.unmodifiable(_removedOrder);
   bool get canUndo => _history.isNotEmpty && !_isAnimating && !_isLevelComplete;
 
   void loadLevel(Level level) {
     _paths = level.createPuzzlePaths();
     _moveCount = 0;
+    _removedOrder = [];
     _isLevelComplete = false;
     _isAnimating = false;
     _animatingPathId = null;
     _history.clear();
+  }
+
+  /// Re-applies previously saved moves on a freshly loaded [level].
+  /// Returns false (and leaves the level fresh) if the saved moves no longer
+  /// fit the level, e.g. after a level-generator change.
+  bool restoreProgress(Level level, List<String> removedIds) {
+    loadLevel(level);
+    for (final id in removedIds) {
+      final path = getPathById(id);
+      if (path == null || !beginMove(path)) {
+        loadLevel(level);
+        return false;
+      }
+      completeMove(id);
+    }
+    if (_isLevelComplete) {
+      loadLevel(level);
+      return false;
+    }
+    return true;
   }
 
   void restartLevel(Level level) => loadLevel(level);
@@ -89,6 +119,7 @@ class PuzzleEngine {
     if (idx != -1) {
       _paths[idx] = _paths[idx].copyWith(state: PathState.removed);
     }
+    _removedOrder.add(pathId);
     _isAnimating = false;
     _animatingPathId = null;
     final anyActive = _paths.any((p) => p.state == PathState.active);
@@ -111,6 +142,7 @@ class PuzzleEngine {
     final snap = _history.removeLast();
     _paths = snap.paths.map((p) => p.copyWith()).toList();
     _moveCount = snap.moveCount;
+    _removedOrder = List<String>.from(snap.removedOrder);
     _isLevelComplete = false;
     _isAnimating = false;
     _animatingPathId = null;
@@ -125,6 +157,7 @@ class PuzzleEngine {
     _history.add(GameStateSnapshot(
       paths: _paths.map((p) => p.copyWith()).toList(),
       moveCount: _moveCount,
+      removedOrder: List<String>.from(_removedOrder),
     ));
     if (_history.length > _maxHistorySize) _history.removeAt(0);
   }

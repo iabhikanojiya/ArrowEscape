@@ -72,6 +72,7 @@ class SharedPreferencesStorage implements StorageService {
     await _prefs!.remove(AppConstants.storageKeyUnlockedLevel);
     await _prefs!.remove(AppConstants.storageKeyCompletedLevels);
     await _prefs!.remove(AppConstants.storageKeyCurrentLevel);
+    await _prefs!.remove(AppConstants.storageKeyLevelsInProgress);
   }
 
   Future<void> _ensureInit() async {

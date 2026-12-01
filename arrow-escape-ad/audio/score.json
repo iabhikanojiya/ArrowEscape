@@ -1,0 +1,36 @@
+{
+ "cues": [
+  {
+   "name": "stab_HOOK",
+   "t": 0.0
+  },
+  {
+   "name": "stab_G1",
+   "t": 4.0
+  },
+  {
+   "name": "stab_G2",
+   "t": 7.3571
+  },
+  {
+   "name": "stab_G3",
+   "t": 10.625
+  },
+  {
+   "name": "stab_G4",
+   "t": 12.875
+  },
+  {
+   "name": "speed",
+   "t": 9.5
+  },
+  {
+   "name": "bighit",
+   "t": 14.375
+  },
+  {
+   "name": "final",
+   "t": 18.125
+  }
+ ]
+}

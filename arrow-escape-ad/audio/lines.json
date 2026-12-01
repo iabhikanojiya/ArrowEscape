@@ -1,0 +1,37 @@
+[
+ {
+  "id": "v_escape1",
+  "text": "Escape!",
+  "dur": 0.32
+ },
+ {
+  "id": "v_tap",
+  "text": "Tap it!",
+  "dur": 0.639
+ },
+ {
+  "id": "v_slide",
+  "text": "Slide!",
+  "dur": 0.34
+ },
+ {
+  "id": "v_speed",
+  "text": "Speed up!",
+  "dur": 0.645
+ },
+ {
+  "id": "v_clear",
+  "text": "Clear!",
+  "dur": 0.22
+ },
+ {
+  "id": "v_escape2",
+  "text": "Escape!",
+  "dur": 0.34
+ },
+ {
+  "id": "v_download",
+  "text": "Download now!",
+  "dur": 0.782
+ }
+]
