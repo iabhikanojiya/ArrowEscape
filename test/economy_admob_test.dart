@@ -7,6 +7,7 @@ import 'package:arrow_escape/models/level.dart';
 import 'package:arrow_escape/models/puzzle_path.dart';
 import 'package:arrow_escape/models/reward_purpose.dart';
 import 'package:arrow_escape/screens/game/game_screen.dart';
+import 'package:arrow_escape/screens/game/level_complete_screen.dart';
 import 'package:arrow_escape/screens/home/home_screen.dart';
 import 'package:arrow_escape/screens/level_select/level_select_screen.dart';
 import 'package:arrow_escape/screens/settings/settings_screen.dart';
@@ -288,7 +289,7 @@ void main() {
       expect(find.textContaining('+3'), findsWidgets);
     });
 
-    testWidgets('coins persist after restart', (tester) async {
+    testWidgets('winning pays the coins exactly once', (tester) async {
       SharedPreferences.setMockInitialValues(_prefs);
       EconomyProvider.setInstance(createEconomyService(useInMemory: true));
       await EconomyProvider.instance.init();
@@ -309,10 +310,11 @@ void main() {
 
       expect(await EconomyProvider.instance.getCoins(), 13);
 
-      // Tap restart from completion dialog's Replay is not directly testable here
-      // Instead tap the top-bar restart button
-      await tester.tap(find.byIcon(Icons.refresh_rounded));
-      await tester.pumpAndSettle();
+      // The full-screen completion page covers the board, so the finished
+      // level can't be restarted from under it.
+      expect(find.byType(LevelCompleteScreen), findsOneWidget);
+      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
       expect(await EconomyProvider.instance.getCoins(), 13);
     });
   });

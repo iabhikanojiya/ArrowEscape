@@ -1,40 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import 'coin_3d.dart';
+import 'game_ui.dart';
 
 class EarnCoinsSection extends StatelessWidget {
   final VoidCallback onWatchAd;
 
-  const EarnCoinsSection({
-    super.key,
-    required this.onWatchAd,
-  });
+  const EarnCoinsSection({super.key, required this.onWatchAd});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEAECF6)),
-      ),
+    return ChunkyCard(
+      padding: const EdgeInsets.all(14),
       child: Row(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppTheme.coinGold.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.monetization_on_rounded,
-              size: 24,
-              color: AppTheme.coinGold,
-            ),
-          ),
-          const SizedBox(width: 14),
+          const Coin3D(size: 46),
+          const SizedBox(width: 12),
           const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -42,16 +24,17 @@ class EarnCoinsSection extends StatelessWidget {
                 Text(
                   'Earn 3 coins',
                   style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                    fontFamily: AppTheme.displayFont,
+                    fontWeight: FontWeight.w400,
                     color: AppTheme.ink,
                   ),
                 ),
-                SizedBox(height: 3),
+                SizedBox(height: 2),
                 Text(
                   'Watch a short ad to earn 3 coins.',
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                     color: AppTheme.subtleText,
                   ),
@@ -59,22 +42,16 @@ class EarnCoinsSection extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          FilledButton.icon(
-            onPressed: onWatchAd,
-            icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: const Text(
-              'Watch Ad',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-            ),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTheme.accent,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 116,
+            child: ChunkyTextButton(
+              label: 'Watch Ad',
+              icon: Icons.smart_display_rounded,
+              height: 54,
+              fontSize: 15,
+              onWhite: true,
+              onTap: onWatchAd,
             ),
           ),
         ],

@@ -10,6 +10,7 @@ import 'package:arrow_escape/models/arrow.dart';
 import 'package:arrow_escape/models/level.dart';
 import 'package:arrow_escape/models/puzzle_path.dart';
 import 'package:arrow_escape/screens/game/game_screen.dart';
+import 'package:arrow_escape/screens/level_select/achievements_view.dart';
 import 'package:arrow_escape/screens/level_select/level_select_screen.dart';
 import 'package:arrow_escape/services/achievements/achievement_service.dart';
 import 'package:arrow_escape/services/admob_service.dart';
@@ -353,19 +354,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('First Step'), findsOneWidget);
-      expect(find.text('CLAIM'), findsOneWidget);
+      expect(find.text('CLAIM REWARD!'), findsOneWidget);
       expect(find.text('20 coins ready to claim'), findsOneWidget);
 
       // Double tap: the second tap lands while the first claim is pending
       // (or after the button is gone) and must not pay again.
-      final claim = tester.getCenter(find.text('CLAIM'));
+      final claim = tester.getCenter(find.text('CLAIM REWARD!'));
       await tester.tapAt(claim);
       await tester.tapAt(claim);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('ACHIEVEMENT CLAIMED'), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.text('CLAIM'), findsNothing);
+      expect(find.text('CLAIM REWARD!'), findsNothing);
       expect(await _coins(), AppConstants.initialCoins + 20);
 
       // Let the toast finish and remove itself.
@@ -400,7 +401,10 @@ void main() {
 
       double y(String text) => tester.getTopLeft(find.text(text)).dy;
       expect(y('READY TO CLAIM'), lessThan(y('IN PROGRESS')));
-      expect(find.text('CLAIM'), findsNWidgets(2)); // First Step + Patterns
+      expect(find.text('CLAIM REWARD!'), findsNWidgets(2)); // First Step + Patterns
+      await tester.drag(
+          find.byType(AchievementsView), const Offset(0, -220));
+      await tester.pumpAndSettle();
       expect(find.text('4 / 15'), findsOneWidget); // Nature in progress
 
       // Only the next 3 locked worlds show until expanded.
@@ -441,7 +445,7 @@ void main() {
       await tester.tap(find.text('ACHIEVEMENTS'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('CLAIM'), findsWidgets);
+      expect(find.text('CLAIM REWARD!'), findsWidgets);
     });
   });
 }

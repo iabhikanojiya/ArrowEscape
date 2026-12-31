@@ -113,4 +113,31 @@ void main() {
       reason: 'level should be complete',
     );
   });
+
+  testWidgets('bent arrow with a free lane ahead of its head escapes on tap',
+      (tester) async {
+    // Arrow 1 points right along the free row 2; arrow 2 only sits beside
+    // its tail in row 0.
+    final level = Level(levelId: 42, gridSize: 5, puzzlePaths: [
+      _path('1', [
+        [0, 0],
+        [0, 2],
+        [2, 2],
+      ], ArrowDirection.right),
+      _path('2', [
+        [2, 0],
+        [3, 0],
+      ], ArrowDirection.right),
+    ]);
+    await tester.pumpWidget(
+        MaterialApp(home: GameScreen(levelNumber: 42, level: level)));
+    await tester.pumpAndSettle();
+    await tester.tapAt(_cellCenter(tester, 1, 2));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(_painterOf(tester)!.blockedPathId, isNull);
+    expect(_painterOf(tester)!.movingPathId, '1');
+    await tester.pumpAndSettle();
+    expect(_painterOf(tester)!.paths.firstWhere((p) => p.id == '1').state,
+        PathState.removed);
+  });
 }

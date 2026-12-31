@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:in_app_update/in_app_update.dart';
 
 import '../widgets/update_ready_dialog.dart';
+import '../widgets/app_motion.dart';
 
 /// Google Play in-app updates (flexible flow).
 ///
@@ -123,7 +124,7 @@ class AppUpdateService with WidgetsBindingObserver {
     final context = navigatorKey.currentContext;
     if (context == null) return;
     _dialogOpen = true;
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => UpdateReadyDialog(

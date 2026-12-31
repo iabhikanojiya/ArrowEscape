@@ -73,7 +73,7 @@ void main() {
       });
 
       test('arrowhead ${dir.name}: only obstacles in the ${dir.name} '
-          'sweep block it', () {
+          'lane ahead of the head block it', () {
         const grid = 9;
         final v = dir.vector;
         // A blocker straight ahead of the head in the arrowhead direction.
@@ -99,20 +99,11 @@ void main() {
             behind.y >= 0 &&
             behind.x < grid &&
             behind.y < grid) {
-          var sweptHitsBehind = false;
-          for (final c in path.occupiedCells) {
-            var x = c.x + v.dx.toInt(), y = c.y + v.dy.toInt();
-            while (x >= 0 && y >= 0 && x < grid && y < grid) {
-              if (x == behind.x && y == behind.y) sweptHitsBehind = true;
-              x += v.dx.toInt();
-              y += v.dy.toInt();
-            }
-          }
           final back = _path('k', [
             [behind.x, behind.y],
           ], ArrowDirection.up);
           expect(PathCollisionService.canPathEscape(path, [path, back], grid),
-              !sweptHitsBehind);
+              isTrue);
         }
       });
     });
@@ -126,9 +117,9 @@ void main() {
     });
   });
 
-  group('rigid body sweep for bent arrows', () {
+  group('bent arrows need only the lane ahead of the arrowhead', () {
     // Arrowhead points UP at (4,3); the body's lower-left leg sits in
-    // column 2. Moving up rigidly sweeps columns 2..4, not just the head.
+    // column 2. The body follows the head, so only column 4 matters.
     final bent = _path('m', [
       [2, 6],
       [2, 4],
@@ -136,15 +127,30 @@ void main() {
       [4, 3],
     ], ArrowDirection.right);
 
-    test('a blocker above a non-head body cell blocks', () {
+    test('an arrow above a non-head body cell does not block', () {
       final b = _path('b', [
         [2, 0],
       ], ArrowDirection.up);
-      expect(PathCollisionService.canPathEscape(bent, [bent, b], 9), isFalse);
-      expect(PathCollisionService.getBlockingPath(bent, [bent, b], 9), same(b));
+      expect(PathCollisionService.canPathEscape(bent, [bent, b], 9), isTrue);
+      expect(PathCollisionService.getBlockingPath(bent, [bent, b], 9), isNull);
     });
 
-    test('a blocker outside the swept columns does not block', () {
+    test('the nearest arrow ahead of the head blocks', () {
+      final near = _path('n', [
+        [3, 1],
+        [5, 1],
+      ], ArrowDirection.right);
+      final far = _path('f', [
+        [3, 0],
+        [5, 0],
+      ], ArrowDirection.right);
+      expect(PathCollisionService.canPathEscape(bent, [bent, far, near], 9),
+          isFalse);
+      expect(PathCollisionService.getBlockingPath(bent, [bent, near, far], 9),
+          same(near));
+    });
+
+    test('arrows elsewhere do not block', () {
       final b = _path('b', [
         [6, 0],
         [8, 0],

@@ -14,6 +14,10 @@ class PuzzleBoard extends StatefulWidget {
   final PuzzleEngine engine;
   final int restartToken;
   final String? hintPathId;
+
+  /// Space kept around the board at 1x zoom. It is still part of the touch
+  /// area, so a zoomed board can be dragged and tapped there too.
+  final EdgeInsets padding;
   final void Function(PuzzlePath path)? onTapPath;
   final void Function(PuzzlePath path)? onBlockedTap;
   final ValueChanged<bool>? onMoveCompleted;
@@ -23,6 +27,7 @@ class PuzzleBoard extends StatefulWidget {
     required this.engine,
     this.restartToken = 0,
     this.hintPathId,
+    this.padding = EdgeInsets.zero,
     this.onTapPath,
     this.onMoveCompleted,
     this.onBlockedTap,
@@ -45,6 +50,12 @@ class _PuzzleBoardState extends State<PuzzleBoard>
   Timer? _blockedTimer;
   String? _blockedPathId;
   double _side = 0;
+
+  /// Top-left of the board inside the (larger) touch area, at 1x zoom.
+  Offset _boardOrigin = Offset.zero;
+
+  /// Arrows tapped while another one was still escaping, in tap order.
+  final List<String> _queuedTaps = [];
 
   final Map<String, TracedPath> _shapeCache = {};
   TracedPath? _activeTrace;
@@ -75,6 +86,33 @@ class _PuzzleBoardState extends State<PuzzleBoard>
     _shapeCache.removeWhere((key, _) => key.startsWith('$id|'));
     if (mounted) setState(() => _activeTrace = null);
     widget.onMoveCompleted?.call(levelCompleted);
+    _playQueuedTaps();
+  }
+
+  /// Plays taps made during the previous escape. Stops at the first arrow
+  /// that starts moving (the rest follow it) and drops the remainder after a
+  /// blocked arrow, so one burst of taps never costs several lives.
+  void _playQueuedTaps() {
+    while (mounted && _queuedTaps.isNotEmpty) {
+      if (widget.engine.isLevelComplete) {
+        _queuedTaps.clear();
+        return;
+      }
+      final path = widget.engine.getPathById(_queuedTaps.removeAt(0));
+      if (path == null || path.state != PathState.active) continue;
+      if (!_playPath(path)) _queuedTaps.clear();
+      if (widget.engine.isAnimating) {
+        if (_queuedTaps.isNotEmpty) _hurryMove();
+        return;
+      }
+    }
+  }
+
+  /// Finishes the current escape quickly because another tap is waiting.
+  void _hurryMove() {
+    const quick = Duration(milliseconds: 120);
+    final remaining = _moveController.duration! * (1 - _moveController.value);
+    if (remaining > quick) _moveController.animateTo(1, duration: quick);
   }
 
   @override
@@ -93,6 +131,7 @@ class _PuzzleBoardState extends State<PuzzleBoard>
   }
 
   void _resetAnimations() {
+    _queuedTaps.clear();
     _moveController.reset();
     _shakeController.reset();
     _hintController.stop();
@@ -117,17 +156,27 @@ class _PuzzleBoardState extends State<PuzzleBoard>
 
   void _handleTapUp(TapUpDetails details) {
     final engine = widget.engine;
-    if (engine.isAnimating || engine.isLevelComplete || !engine.hasPaths) {
-      return;
-    }
-    if (_shakeController.isAnimating || _moveController.isAnimating) return;
+    if (engine.isLevelComplete || !engine.hasPaths || _side <= 0) return;
 
-    if (_side <= 0) return;
-    // Convert tap position to scene coordinates to handle zoom/pan correctly.
-    final scenePoint = _transform.toScene(details.localPosition);
-    final path = _hitTest(scenePoint, _side);
+    // The detector sits inside the InteractiveViewer, so localPosition is
+    // already in unzoomed scene coordinates.
+    final path = _hitTest(details.localPosition - _boardOrigin, _side);
     if (path == null) return;
 
+    if (engine.isAnimating) {
+      if (!_queuedTaps.contains(path.id)) _queuedTaps.add(path.id);
+      _hurryMove();
+      return;
+    }
+    // A repeated tap on the arrow that is already shaking costs nothing.
+    if (_shakeController.isAnimating && path.id == _blockedPathId) return;
+
+    _playPath(path);
+  }
+
+  /// Escapes [path], or shakes it and returns false when it is blocked.
+  bool _playPath(PuzzlePath path) {
+    final engine = widget.engine;
     widget.onTapPath?.call(path);
 
     if (engine.canPathMove(path)) {
@@ -155,12 +204,14 @@ class _PuzzleBoardState extends State<PuzzleBoard>
         setState(() {});
         _moveController.forward(from: 0);
       }
+      return true;
     } else {
       HapticService.lightImpact();
       AudioService.instance.play(GameSound.blocked);
       widget.onBlockedTap?.call(path);
       setState(() => _blockedPathId = path.id);
       _shakeController.forward(from: 0).whenCompleteOrCancel(() {
+        if (!mounted || _blockedPathId != path.id) return;
         _blockedTimer?.cancel();
         _blockedTimer = Timer(const Duration(milliseconds: 350), () {
           if (mounted && _blockedPathId == path.id) {
@@ -168,13 +219,15 @@ class _PuzzleBoardState extends State<PuzzleBoard>
           }
         });
       });
+      return false;
     }
   }
 
   PuzzlePath? _hitTest(Offset local, double side) {
     final engine = widget.engine;
     final cell = PathGeometry.cellSizeFor(side, engine.boardSize);
-    var tolerance = (cell * 0.55).clamp(16.0, 26.0).toDouble();
+    // At least the arrow's own cells; the nearest arrow always wins.
+    final tolerance = math.max(16.0, cell * 0.55);
 
     PuzzlePath? best;
     var bestDistance = tolerance;
@@ -198,35 +251,6 @@ class _PuzzleBoardState extends State<PuzzleBoard>
     return best;
   }
 
-  void _clampPanIfNeeded(double side) {
-    final m = _transform.value;
-    final scale = m.getMaxScaleOnAxis();
-    if (scale == 0) return;
-    final tx = m.storage[12];
-    final ty = m.storage[13];
-
-    // Keep at least ~62% of board visible; limit pan accordingly.
-    double maxPan = side * 0.38;
-    if (scale > 1) {
-      final extra = (side * scale - side) / 2;
-      maxPan = extra + side * 0.18;
-      final cap = side * scale * 0.40;
-      if (maxPan > cap) maxPan = cap;
-    } else if (scale < 1) {
-      maxPan = side * 0.22 * scale;
-    }
-
-    final nx = tx.clamp(-maxPan, maxPan);
-    final ny = ty.clamp(-maxPan, maxPan);
-    if (nx != tx || ny != ty) {
-      final clamped = Matrix4.copy(m);
-      clamped.storage[12] = nx;
-      clamped.storage[13] = ny;
-      // Animate clamp back for smoothness instead of jump
-      _transform.value = clamped;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final engine = widget.engine;
@@ -243,29 +267,32 @@ class _PuzzleBoardState extends State<PuzzleBoard>
             final height = constraints.maxHeight.isFinite
                 ? constraints.maxHeight
                 : 320.0;
-            final side = math.min(width, height);
+            final side = math.max(
+              0.0,
+              math.min(width - widget.padding.horizontal,
+                  height - widget.padding.vertical),
+            );
             _side = side;
-            // Allow a little zoom-out (0.85) and limited pan so board stays mostly visible.
+            _boardOrigin = Offset((width - side) / 2, (height - side) / 2);
+            // InteractiveViewer keeps the view within this margin of the
+            // board area at every zoom level, so all edges stay reachable.
             final panMargin = side * 0.22;
-            return Center(
-              child: SizedBox(
-                width: side,
-                height: side,
-                child: InteractiveViewer(
-                  transformationController: _transform,
-                  minScale: _minScale,
-                  maxScale: _maxScale,
-                  boundaryMargin: EdgeInsets.all(panMargin),
-                  constrained: true,
-                  clipBehavior: Clip.none,
-                  panEnabled: true,
-                  scaleEnabled: true,
-                  onInteractionEnd: (_) => _clampPanIfNeeded(side),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTapUp: _handleTapUp,
+            return SizedBox(
+              width: width,
+              height: height,
+              child: InteractiveViewer(
+                transformationController: _transform,
+                minScale: _minScale,
+                maxScale: _maxScale,
+                boundaryMargin: EdgeInsets.all(panMargin),
+                // Zoomed arrows must not cover the controls around the board.
+                clipBehavior: Clip.hardEdge,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: _handleTapUp,
+                  child: Center(
                     child: CustomPaint(
-                      size: Size(side, side),
+                      size: Size.square(side),
                       painter: PuzzlePainter(
                         paths: engine.paths,
                         gridSize: engine.boardSize,

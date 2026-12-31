@@ -66,14 +66,15 @@ void main() {
       final paths = level.createPuzzlePaths();
       final res = PuzzleSolver.solve(level);
       expect(res.initialMoves, equals(16));
-      // 57 initially blocked => many A->B->C chains
+      // 51 of 73 initially blocked in play (something ahead of the
+      // arrowhead) => many A->B->C chains
       int blocked = 0;
       for (final p in paths) {
         if (!PathCollisionService.canPathEscape(p, paths, level.gridSize)) {
           blocked++;
         }
       }
-      expect(blocked, equals(57));
+      expect(blocked, equals(51));
       expect(res.intersections, greaterThanOrEqualTo(100));
       // No giant 20-cell lanes: every piece is small/medium (max 10 cells)
       for (final p in level.puzzlePaths) {

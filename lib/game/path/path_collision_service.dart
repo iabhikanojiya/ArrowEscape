@@ -3,15 +3,23 @@ import 'dart:math' as math;
 import '../../models/arrow.dart';
 import '../../models/puzzle_path.dart';
 
+/// Gameplay rule: an arrow escapes when the lane straight ahead of its
+/// arrowhead is free ([canPathEscape]). The body follows the head out along
+/// its own track, so nothing beside or above the body can block it.
+///
+/// Level generation uses the stricter [corridorIsClear], which wants the lane
+/// of every body cell free. A board solvable under that check is always
+/// solvable in play, and keeping it means existing levels never change.
 class PathCollisionService {
   static bool canPathEscape(PuzzlePath path, List<PuzzlePath> allPaths, int boardSize) {
-    if (path.state != PathState.active) return false;
-    final occupied = _occupiedCellsExcluding(allPaths, path.id);
-    return _corridorIsClear(
-        _expand(path.points), path.direction, occupied, boardSize);
+    if (path.state != PathState.active || path.points.isEmpty) return false;
+    return getBlockingPath(path, allPaths, boardSize) == null;
   }
 
+  /// The first arrow in the lane ahead of [path]'s arrowhead, or null when
+  /// the lane is free. An arrow never blocks itself.
   static PuzzlePath? getBlockingPath(PuzzlePath path, List<PuzzlePath> allPaths, int boardSize) {
+    if (path.points.isEmpty) return null;
     final owners = <GridPoint, PuzzlePath>{};
     for (final p in allPaths) {
       if (p.id == path.id) continue;
@@ -23,20 +31,18 @@ class PathCollisionService {
     final vec = path.direction.vector;
     final stepX = vec.dx.toInt();
     final stepY = vec.dy.toInt();
-    final own = path.occupiedCells;
-    for (final cell in own) {
-      var x = cell.x + stepX;
-      var y = cell.y + stepY;
-      while (x >= 0 && x < boardSize && y >= 0 && y < boardSize) {
-        final blocker = owners[GridPoint(x, y)];
-        if (blocker != null) return blocker;
-        x += stepX;
-        y += stepY;
-      }
+    var x = path.head.x + stepX;
+    var y = path.head.y + stepY;
+    while (x >= 0 && x < boardSize && y >= 0 && y < boardSize) {
+      final blocker = owners[GridPoint(x, y)];
+      if (blocker != null) return blocker;
+      x += stepX;
+      y += stepY;
     }
     return null;
   }
 
+  /// Level-generation check: the lanes ahead of all [cells] are free.
   static bool corridorIsClear(
     List<GridPoint> cells,
     ArrowDirection direction,
@@ -98,15 +104,5 @@ class PathCollisionService {
   static bool canPathMoveInState(PuzzlePath path, List<PuzzlePath> snapshot, int boardSize) {
     if (path.state != PathState.active) return false;
     return canPathEscape(path, snapshot, boardSize);
-  }
-
-  static Set<GridPoint> _occupiedCellsExcluding(List<PuzzlePath> paths, String excludeId) {
-    final set = <GridPoint>{};
-    for (final p in paths) {
-      if (p.id == excludeId) continue;
-      if (p.state != PathState.active) continue;
-      set.addAll(p.occupiedCells);
-    }
-    return set;
   }
 }

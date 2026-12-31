@@ -1,17 +1,25 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/route_observer.dart';
 import '../../core/theme/app_theme.dart';
 import '../../repositories/generated_level_repository.dart';
 import '../../services/audio/audio_service.dart';
+import '../../services/daily_reward_service.dart';
 import '../../services/haptics/haptic_service.dart';
-import '../../services/play_games_service.dart';
 import '../../services/storage/storage_service.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/banner_ad_widget.dart';
+import '../../widgets/chunky_button.dart';
 import '../../widgets/economy_chips.dart';
+import '../../widgets/game_background.dart';
+import 'daily_reward_dialog.dart';
+import '../leaderboard/leaderboard_screen.dart';
+import 'home_logo.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -21,32 +29,41 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _logoController;
+    with RouteAware, WidgetsBindingObserver {
   int _unlockedLevel = 1;
   int _completedLevels = 0;
   final int _totalLevels = AppConstants.maxLevels;
   bool _isLoading = true;
+  DailyRewardStatus? _daily;
+  bool _dailyOpen = false;
   final GeneratedLevelRepository _repository = GeneratedLevelRepository();
 
   @override
   void initState() {
     super.initState();
-    _logoController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
+    WidgetsBinding.instance.addObserver(this);
     _loadProgress();
+    _loadDailyReward();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_logoController.isAnimating && _logoController.value == 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _logoController.forward();
-      });
-    }
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) appRouteObserver.subscribe(this, route);
+  }
+
+  /// The day may have changed while the app was in the background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadDailyReward();
+  }
+
+  /// Back on this screen (from a level, the level list, settings...).
+  @override
+  void didPopNext() {
+    _loadProgress();
+    _loadDailyReward();
   }
 
   Future<void> _loadProgress() async {
@@ -64,110 +81,120 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<DailyRewardStatus?> _loadDailyReward() async {
+    try {
+      final status = await DailyRewardService.instance.load();
+      if (mounted) setState(() => _daily = status);
+      return status;
+    } catch (e) {
+      debugPrint('[DailyReward] load failed: $e');
+      return null;
+    }
+  }
+
+  Future<void> _openDailyReward() async {
+    if (_dailyOpen) return;
+    _dailyOpen = true;
+    HapticService.lightImpact();
+    AudioService.instance.play(GameSound.button);
+    try {
+      final status = await _loadDailyReward();
+      if (status == null || !mounted) return;
+      await showAppDialog<void>(
+        context: context,
+        builder: (_) => DailyRewardDialog(status: status),
+      );
+      await _loadDailyReward();
+    } finally {
+      _dailyOpen = false;
+    }
+  }
+
+  void _navigateToAchievements() {
+    HapticService.lightImpact();
+    AudioService.instance.play(GameSound.button);
+    Navigator.pushNamed(
+      context,
+      '/level_select',
+      arguments: {'achievements': true},
+    );
+  }
+
+  void _navigateToHowToPlay() {
+    HapticService.lightImpact();
+    AudioService.instance.play(GameSound.button);
+    Navigator.pushNamed(context, '/how_to_play');
+  }
+
   void _navigateToGame() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    Navigator.pushNamed(context, '/game',
-        arguments: {'levelNumber': _unlockedLevel});
+    Navigator.pushNamed(
+      context,
+      '/game',
+      arguments: {'levelNumber': _unlockedLevel},
+    );
   }
 
   void _navigateToLevelSelect() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    Navigator.pushNamed(context, '/level_select')
-        .then((_) => _loadProgress());
+    Navigator.pushNamed(context, '/level_select');
   }
 
   void _navigateToSettings() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    Navigator.pushNamed(context, '/settings').then((_) => _loadProgress());
+    Navigator.pushNamed(context, '/settings');
   }
 
-  Future<void> _openLeaderboard() async {
+  void _openLeaderboard() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    final opened = await PlayGamesService.instance.showLeaderboards();
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-            'Google Play Games isn\'t available right now. Please try again.'),
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        settings: const RouteSettings(name: '/leaderboard'),
+        builder: (_) => const LeaderboardScreen(),
       ),
     );
   }
 
   @override
   void dispose() {
-    _logoController.dispose();
+    appRouteObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Column(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF6C7FF8),
+        body: Stack(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-              child: Row(
-                children: [
-                  _SettingsButton(onTap: _navigateToSettings),
-                  const Spacer(),
-                  const CoinChip(),
-                ],
-              )
-                  .animate()
-                  .fadeIn(duration: 350.ms)
-                  .slideY(begin: -0.4, end: 0, curve: Curves.easeOut),
-            ),
-            const Spacer(flex: 5),
-            _buildHero(),
-            const Spacer(flex: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+            const Positioned.fill(child: GameBackground(turning: true)),
+            SafeArea(
               child: Column(
                 children: [
-                  _buildContinueButton(),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _SoftAction(
-                          icon: Icons.grid_view_rounded,
-                          label: 'Levels',
-                          onTap: _navigateToLevelSelect,
-                        ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: LayoutBuilder(builder: _buildContent),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _SoftAction(
-                          icon: Icons.leaderboard_rounded,
-                          label: 'Leaderboard',
-                          onTap: _openLeaderboard,
-                        ),
-                      ),
-                    ],
+                    ),
+                  ),
+                  // Space is held from the start, so buttons don't jump under
+                  // the player's finger when the ad loads.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 60),
+                    child: const BannerAdWidget(),
                   ),
                 ],
-              )
-                  .animate(delay: 200.ms)
-                  .fadeIn(duration: 400.ms)
-                  .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic),
-            ),
-            const Spacer(flex: 2),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: _buildProgressFooter(),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: BannerAdWidget(),
+              ),
             ),
           ],
         ),
@@ -175,195 +202,232 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildHero() {
-    return Column(
-      children: [
-        SizedBox(
-          width: 132,
-          height: 132,
-          child: AnimatedBuilder(
-            animation: _logoController,
-            builder: (context, _) => CustomPaint(
-              painter: _ArrowPathLogo(progress: _logoController.value),
-            ),
-          ),
-        )
-            .animate(delay: 100.ms)
-            .fadeIn(duration: 300.ms)
-            .scale(
-              begin: const Offset(0.85, 0.85),
-              end: const Offset(1, 1),
-              curve: Curves.easeOutBack,
-              duration: 500.ms,
-            ),
-        const SizedBox(height: 22),
-        Text(
-          'Arrow Escape',
-          style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                fontWeight: FontWeight.w900,
-                color: AppTheme.ink,
-                letterSpacing: -0.8,
-              ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Slide the paths. Clear the board.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: AppTheme.subtleText,
-                fontWeight: FontWeight.w500,
-              ),
-        ),
-      ]
-          .animate(delay: 150.ms)
-          .fadeIn(duration: 450.ms)
-          .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic),
-    );
+  Widget _enter(int order, Widget child) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return child
+        .animate(delay: (350 + order * 90).ms)
+        .fadeIn(duration: 260.ms)
+        .scaleXY(
+          begin: 0.6,
+          end: 1,
+          duration: 480.ms,
+          curve: Curves.easeOutBack,
+        );
   }
 
-  Widget _buildContinueButton() {
-    return SizedBox(
-      height: 64,
-      child: Material(
-        color: AppTheme.accent,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        elevation: 0,
-        child: InkWell(
-          onTap: _isLoading ? null : _navigateToGame,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Continue',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Level $_unlockedLevel',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: 0.75),
-                        ),
-                      ),
-                    ],
-                  ),
+  Widget _buildContent(BuildContext context, BoxConstraints box) {
+    final compact = box.maxHeight < 600;
+    final side = compact ? 68.0 : 82.0;
+    final gap = compact ? 10.0 : 20.0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _SettingsButton(onTap: _navigateToSettings),
+              const Spacer(),
+              const CoinChip(),
+            ],
+          ),
+          const Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 6),
+              child: FittedBox(child: HomeLogo()),
+            ),
+          ),
+          Row(
+            children: [
+              _enter(0, _buildDailyReward(side)),
+              const Spacer(),
+              _enter(
+                1,
+                _HomeTile(
+                  size: Size.square(side),
+                  colors: ChunkyColors.teal,
+                  icon: Icons.school_rounded,
+                  label: 'How to Play',
+                  onTap: _navigateToHowToPlay,
                 ),
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    shape: BoxShape.circle,
+              ),
+            ],
+          ),
+          SizedBox(height: gap),
+          _enter(2, _buildPlayButton(compact ? 72 : 88)),
+          SizedBox(height: gap),
+          Row(
+            children: [
+              for (final (i, tile) in [
+                (
+                  ChunkyColors.indigo,
+                  Icons.grid_view_rounded,
+                  'Levels',
+                  _navigateToLevelSelect,
+                ),
+                (
+                  ChunkyColors.violet,
+                  Icons.emoji_events_rounded,
+                  'Achievements',
+                  _navigateToAchievements,
+                ),
+                (
+                  ChunkyColors.indigo,
+                  Icons.leaderboard_rounded,
+                  'Leaderboard',
+                  _openLeaderboard,
+                ),
+              ].indexed) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: _enter(
+                    3 + i,
+                    _HomeTile(
+                      size: Size(double.infinity, compact ? 76 : 92),
+                      colors: tile.$1,
+                      icon: tile.$2,
+                      label: tile.$3,
+                      onTap: tile.$4,
+                    ),
                   ),
-                  child: const Icon(Icons.play_arrow_rounded,
-                      size: 24, color: Colors.white),
                 ),
               ],
-            ),
+            ],
           ),
+          SizedBox(height: gap),
+          _buildProgress(),
+          SizedBox(height: compact ? 10 : 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDailyReward(double side) {
+    final ready = _daily?.canClaim ?? false;
+    final tile = _HomeTile(
+      size: Size.square(side),
+      colors: ChunkyColors.coral,
+      icon: Icons.card_giftcard_rounded,
+      label: 'Daily Reward',
+      semanticLabel: ready ? 'Daily Reward, ready to claim' : 'Daily Reward',
+      onTap: _openDailyReward,
+    );
+    return AmbientLoop(
+      period: const Duration(milliseconds: 2600),
+      active: ready,
+      // A quick shake, then a rest.
+      builder: (_, loop) => AnimatedBuilder(
+        animation: loop,
+        builder: (_, child) {
+          final t = (loop.value / 0.3).clamp(0.0, 1.0);
+          return Transform.rotate(
+            angle: 0.10 * (1 - t) * math.sin(t * 6 * math.pi),
+            child: child,
+          );
+        },
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            tile,
+            if (ready)
+              Positioned(
+                top: -5,
+                right: -5,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppTheme.coinGold,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2.5),
+                    ),
+                    child: const Icon(
+                      Icons.priority_high_rounded,
+                      size: 12,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildProgressFooter() {
-    final progress =
-        _totalLevels > 0 ? (_completedLevels / _totalLevels).clamp(0.0, 1.0) : 0.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'PROGRESS',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 2,
-                color: AppTheme.subtleText,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '$_completedLevels / $_totalLevels',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+  Widget _buildPlayButton(double height) {
+    final button = ChunkyButton(
+      colors: ChunkyColors.gold,
+      radius: height * 0.36,
+      label: 'Play, level $_unlockedLevel',
+      onTap: _isLoading ? null : _navigateToGame,
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.play_arrow_rounded,
+                size: height * 0.55,
                 color: AppTheme.ink,
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 9),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: progress,
-            minHeight: 7,
-            backgroundColor: AppTheme.chipFill,
-            valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.accent),
+              const SizedBox(width: 6),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Play',
+                    style: TextStyle(
+                      fontFamily: AppTheme.displayFont,
+                      fontWeight: FontWeight.w400,
+                      fontSize: height * 0.36,
+                      height: 1.1,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                  Text(
+                    'Level $_unlockedLevel',
+                    style: TextStyle(
+                      fontSize: height * 0.17,
+                      height: 1.1,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF5E3A00),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(width: height * 0.18),
+            ],
           ),
         ),
-      ],
-    )
-        .animate(delay: 320.ms)
-        .fadeIn(duration: 400.ms)
-        .slideY(begin: 0.1, end: 0, curve: Curves.easeOutCubic);
-  }
-}
-
-class _SoftAction extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _SoftAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: Material(
-        color: AppTheme.chipFill,
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+      ),
+    );
+    return FractionallySizedBox(
+      widthFactor: 0.78,
+      child: SizedBox(
+        height: height,
+        child: AmbientLoop(
+          period: const Duration(milliseconds: 2800),
+          builder: (_, loop) => AnimatedBuilder(
+            animation: loop,
+            builder: (_, child) => Transform.scale(
+              scale: 1 + 0.018 * (1 - math.cos(4 * math.pi * loop.value)),
+              child: child,
+            ),
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Icon(icon, size: 20, color: AppTheme.ink),
-                const SizedBox(width: 9),
-                // Scales down instead of overflowing on narrow screens or
-                // large system font sizes.
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.ink,
-                      ),
+                button,
+                IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 13),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(height * 0.36 - 4),
+                      child: CustomPaint(painter: _ShinePainter(loop)),
                     ),
                   ),
                 ),
@@ -374,9 +438,115 @@ class _SoftAction extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildProgress() {
+    final progress = (_completedLevels / _totalLevels).clamp(0.0, 1.0);
+    return Semantics(
+      label: '$_completedLevels of $_totalLevels levels completed',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: progress),
+                duration: Duration(
+                  milliseconds: MediaQuery.disableAnimationsOf(context)
+                      ? 0
+                      : 900,
+                ),
+                curve: Curves.easeOutCubic,
+                builder: (_, value, _) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 10,
+                  backgroundColor: const Color(0x552A379F),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    AppTheme.coinGold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            '$_completedLevels / $_totalLevels',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-/// Compact Settings control for the top bar, styled like [_SoftAction].
+class _HomeTile extends StatelessWidget {
+  final Size size;
+  final ChunkyColors colors;
+  final IconData icon;
+  final String label;
+  final String? semanticLabel;
+  final VoidCallback onTap;
+
+  const _HomeTile({
+    required this.size,
+    required this.colors,
+    required this.icon,
+    required this.label,
+    this.semanticLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.fromSize(
+      size: size,
+      child: ChunkyButton(
+        colors: colors,
+        radius: 22,
+        label: semanticLabel ?? label,
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: size.height * 0.42,
+              color: Colors.white,
+              shadows: [
+                Shadow(color: colors.lip, offset: const Offset(0, 2.5)),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.displayFont,
+                    fontWeight: FontWeight.w400,
+                    fontSize: 14,
+                    height: 1.1,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Settings control for the top bar.
 class _SettingsButton extends StatelessWidget {
   final VoidCallback onTap;
 
@@ -387,16 +557,17 @@ class _SettingsButton extends StatelessWidget {
     return Tooltip(
       message: 'Settings',
       child: SizedBox(
-        width: 40,
-        height: 40,
-        child: Material(
-          color: AppTheme.chipFill,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: const Icon(Icons.tune_rounded,
-                size: 20, color: AppTheme.ink),
+        width: 50,
+        height: 52,
+        child: ChunkyButton(
+          colors: ChunkyColors.indigo,
+          radius: 17,
+          label: 'Settings',
+          onTap: onTap,
+          child: const Icon(
+            Icons.settings_rounded,
+            size: 24,
+            color: Colors.white,
           ),
         ),
       ),
@@ -404,67 +575,29 @@ class _SettingsButton extends StatelessWidget {
   }
 }
 
-class _ArrowPathLogo extends CustomPainter {
-  final double progress;
+/// Light band that crosses the Play button once per loop.
+class _ShinePainter extends CustomPainter {
+  final Animation<double> loop;
 
-  _ArrowPathLogo({required this.progress});
+  _ShinePainter(this.loop) : super(repaint: loop);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final stroke = s * 0.105;
-
-    final path = Path()
-      ..moveTo(s * 0.16, s * 0.86)
-      ..lineTo(s * 0.16, s * 0.30)
-      ..lineTo(s * 0.64, s * 0.30)
-      ..lineTo(s * 0.64, s * 0.66)
-      ..lineTo(s * 0.84, s * 0.66);
-
-    final metric = path.computeMetrics().first;
-    final t = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
-    final visible = metric.extractPath(0, metric.length * t);
-
-    final paint = Paint()
-      ..color = AppTheme.ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawPath(visible, paint);
-
-    final headT = ((progress - 0.82) / 0.18).clamp(0.0, 1.0);
-    if (headT > 0) {
-      final tip = metric.getTangentForOffset(metric.length)!;
-      final paintHead = Paint()
-        ..color = AppTheme.accent.withValues(alpha: headT)
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true;
-
-      canvas.save();
-      canvas.translate(tip.position.dx, tip.position.dy);
-      canvas.rotate(math.atan2(tip.vector.dy, tip.vector.dx));
-      final len = stroke * 2.4;
-      final half = stroke * 1.25;
-      final scale = 0.5 + 0.5 * headT;
-      canvas.scale(scale);
-      final head = Path()
-        ..moveTo(len * 0.55, 0)
-        ..lineTo(-len * 0.45, -half)
-        ..lineTo(-len * 0.45, half)
-        ..close();
-      canvas.drawPath(head, paintHead);
-      canvas.restore();
-    }
-
-    final dotPaint = Paint()
-      ..color = AppTheme.dotLavender.withValues(alpha: 0.35 * headT + 0.15)
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(Offset(s * 0.16, s * 0.86), stroke * 0.62, dotPaint);
+    final t = loop.value / 0.45;
+    if (t <= 0 || t >= 1) return;
+    final band = size.height * 0.55;
+    final x = -band * 2 + (size.width + band * 3) * t;
+    canvas.drawPath(
+      Path()
+        ..moveTo(x + band * 0.6, 0)
+        ..lineTo(x + band * 1.6, 0)
+        ..lineTo(x + band, size.height)
+        ..lineTo(x, size.height)
+        ..close(),
+      Paint()..color = Colors.white.withValues(alpha: 0.32),
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _ArrowPathLogo oldDelegate) =>
-      oldDelegate.progress != progress;
+  bool shouldRepaint(_ShinePainter old) => false;
 }

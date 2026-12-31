@@ -26,6 +26,7 @@ class AppConstants {
   
   static const String storageKeyUnlockedLevel = 'unlocked_level';
   static const String storageKeyCompletedLevels = 'completed_levels';
+  static const String storageKeyLevelStars = 'level_stars';
   static const String storageKeyCurrentLevel = 'current_level';
   static const String storageKeyLevelsInProgress = 'levels_in_progress';
   static const String storageKeyCoins = 'economy_coins';

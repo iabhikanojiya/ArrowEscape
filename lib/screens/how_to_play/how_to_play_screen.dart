@@ -10,7 +10,8 @@ import '../../models/arrow.dart';
 import '../../models/puzzle_path.dart';
 import '../../services/audio/audio_service.dart';
 import '../../services/haptics/haptic_service.dart';
-import '../../widgets/circle_button.dart';
+import '../../widgets/chunky_button.dart';
+import '../../widgets/game_ui.dart';
 
 class HowToPlayScreen extends StatelessWidget {
   const HowToPlayScreen({super.key});
@@ -18,39 +19,11 @@ class HowToPlayScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: gamePageColor,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 20, 8),
-              child: Row(
-                children: [
-                  CircleButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconSize: 18,
-                    tooltip: 'Back',
-                    onTap: () => Navigator.pop(context),
-                  ),
-                  const Expanded(
-                    child: Center(
-                      child: Text(
-                        'How to Play',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 44),
-                ],
-              )
-                  .animate()
-                  .fadeIn(duration: 300.ms)
-                  .slideY(begin: -0.3, end: 0, curve: Curves.easeOut),
-            ),
+            const GameHeader(title: 'How to Play'),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -59,12 +32,12 @@ class HowToPlayScreen extends StatelessWidget {
                     'Every arrow is a track. Set them free.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.subtleText,
                     ),
                   ).animate().fadeIn(duration: 300.ms),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 14),
                   _Step(
                     index: 0,
                     title: 'Spot the arrows',
@@ -76,57 +49,55 @@ class HowToPlayScreen extends StatelessWidget {
                     index: 1,
                     title: 'The arrowhead shows the way',
                     description:
-                        'An arrow can only leave in the direction its arrowhead points. The whole arrow slides out that way, bends and all.',
+                        'An arrow can only leave in the direction its arrowhead points. Its body follows the arrowhead out, bends and all.',
                     variant: HowToPlayDemo.direction,
                   ),
                   _Step(
                     index: 2,
                     title: 'Tap a free arrow',
                     description:
-                        'If nothing is in its way, the arrow escapes off the board.',
+                        'If the path in front of its arrowhead is clear, the arrow escapes. Arrows beside its body don\'t matter.',
                     variant: HowToPlayDemo.escape,
                   ),
                   _Step(
                     index: 3,
                     title: 'Blocked costs a heart',
                     description:
-                        'If any other arrow is in its way, it flashes red, stays put and you lose a heart. Free the arrow in front first.',
+                        'If another arrow is anywhere in front of the arrowhead, it flashes red, stays put and you lose a heart. Free the one in front first.',
                     variant: HowToPlayDemo.blocked,
                   ),
                   _Step(
                     index: 4,
                     title: 'Clear the board',
                     description:
-                        'Free every arrow to complete the level, earn coins and unlock the next challenge.',
+                        'Free every arrow to win coins and unlock the next level. Each heart you have left earns a star.',
                     variant: HowToPlayDemo.clear,
                   ),
                   const SizedBox(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppTheme.chipFill,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.lightbulb_rounded,
-                            size: 20, color: AppTheme.coinGold),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Look for arrows whose arrowhead points out of the shape with nothing in front. Stuck? Use a Hint to highlight a safe move, or Undo to take a step back.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              height: 1.45,
-                              fontWeight: FontWeight.w500,
-                              color: AppTheme.ink.withValues(alpha: 0.75),
+                  ChunkyCard(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const ChunkyIcon(
+                              icon: Icons.lightbulb_rounded,
+                              colors: ChunkyColors.gold,
                             ),
-                          ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Follow each arrowhead to the edge of the board. Nothing in front? Tap it! Stuck? Use a Hint to highlight a safe move, or Undo to take a step back.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppTheme.ink.withValues(alpha: 0.75),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  )
-                      .animate(delay: 420.ms)
+                      )
+                      .animate(delay: 0.ms)
                       .fadeIn(duration: 350.ms)
                       .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic),
                 ],
@@ -134,32 +105,18 @@ class HowToPlayScreen extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 22),
-              child: SizedBox(
-                width: double.infinity,
-                height: 54,
-                child: FilledButton(
-                  onPressed: () {
-                    HapticService.lightImpact();
-                    AudioService.instance.play(GameSound.button);
-                    Navigator.pop(context);
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(17),
-                    ),
-                  ),
-                  child: const Text(
-                    'Start playing',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              )
-                  .animate(delay: 480.ms)
-                  .fadeIn(duration: 320.ms)
-                  .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic),
+              child:
+                  ChunkyTextButton(
+                        label: 'Start playing',
+                        onTap: () {
+                          HapticService.lightImpact();
+                          AudioService.instance.play(GameSound.button);
+                          Navigator.pop(context);
+                        },
+                      )
+                      .animate(delay: 480.ms)
+                      .fadeIn(duration: 320.ms)
+                      .slideY(begin: 0.12, end: 0, curve: Curves.easeOutCubic),
             ),
           ],
         ),
@@ -184,63 +141,76 @@ class _Step extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: AppTheme.chipFill,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(9),
-              child: HowToPlayDemo(variant: variant),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'STEP ${index + 1}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 2,
-                    color: AppTheme.accent,
-                  ),
+      padding: const EdgeInsets.only(bottom: 12),
+      child:
+          ChunkyCard(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        color: AppTheme.chipFill,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      padding: const EdgeInsets.all(9),
+                      child: HowToPlayDemo(variant: variant),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.accent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'Step ${index + 1}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              height: 1.15,
+                              fontFamily: AppTheme.displayFont,
+                              fontWeight: FontWeight.w400,
+                              color: AppTheme.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            description,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
+                              color: AppTheme.subtleText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.ink,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.subtleText,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      )
-          .animate(delay: (90 * index + 60).ms)
-          .fadeIn(duration: 340.ms)
-          .slideY(begin: 0.05, end: 0, curve: Curves.easeOutCubic),
+              )
+              .animate(delay: (index < 3 ? 90 * index + 60 : 0).ms)
+              .fadeIn(duration: 340.ms)
+              .slideY(begin: 0.05, end: 0, curve: Curves.easeOutCubic),
     );
   }
 }
@@ -278,51 +248,116 @@ class _DemoPainter extends CustomPainter {
 
     switch (variant) {
       case 0:
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(0, 1), GridPoint(2, 1), GridPoint(2, 3), GridPoint(4, 3)],
-            ArrowDirection.right, PuzzlePalette.ink);
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(4, 4), GridPoint(4, 0)],
-            ArrowDirection.up, PuzzlePalette.ink);
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [
+            GridPoint(0, 1),
+            GridPoint(1, 1),
+            GridPoint(1, 3),
+            GridPoint(3, 3),
+          ],
+          ArrowDirection.right,
+          PuzzlePalette.ink,
+        );
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(4, 4), GridPoint(4, 0)],
+          ArrowDirection.up,
+          PuzzlePalette.ink,
+        );
         break;
       case 1:
-        _drawTracingSnapshot(canvas, cell, stroke);
+        // Free: the lane ahead of the arrowhead is clear. The other arrow
+        // only sits beside the body, so it doesn't matter.
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(2, 1), GridPoint(4, 1)],
+          ArrowDirection.right,
+          PuzzlePalette.ink,
+        );
+        _drawLane(
+          canvas,
+          Offset(cell * 3.3, cell * 3.5),
+          Offset(cell * 5, cell * 3.5),
+          stroke,
+          PuzzlePalette.accent,
+        );
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(0, 1), GridPoint(0, 3), GridPoint(2, 3)],
+          ArrowDirection.right,
+          PuzzlePalette.accent,
+        );
         break;
       case 2:
-        // The red arrow points right, but another arrow sits in its way.
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(4, 0), GridPoint(4, 3)],
-            ArrowDirection.down, PuzzlePalette.ink);
+        // Blocked: another arrow crosses the lane ahead of the arrowhead.
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(4, 0), GridPoint(4, 3)],
+          ArrowDirection.down,
+          PuzzlePalette.ink,
+        );
+        _drawLane(
+          canvas,
+          Offset(cell * 3.4, cell * 2.5),
+          Offset(cell * 4.1, cell * 2.5),
+          stroke,
+          PuzzlePalette.blocked,
+        );
         canvas.save();
         canvas.translate(2, 0);
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(0, 4), GridPoint(0, 2), GridPoint(2, 2)],
-            ArrowDirection.right, PuzzlePalette.blocked);
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(0, 4), GridPoint(0, 2), GridPoint(2, 2)],
+          ArrowDirection.right,
+          PuzzlePalette.blocked,
+        );
         canvas.restore();
         break;
       case 4:
-        // Bent arrow pointing up: the whole body slides straight up.
-        final lane = Paint()
-          ..color = AppTheme.accent.withValues(alpha: 0.35)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke * 0.45
-          ..strokeCap = StrokeCap.round;
-        for (final col in const [(1, 3), (2, 3), (3, 1)]) {
-          final x = cell * col.$1 + cell / 2;
-          for (double y = cell * col.$2; y > cell * 0.3; y -= cell * 0.5) {
-            canvas.drawLine(
-                Offset(x, y), Offset(x, math.max(0, y - cell * 0.25)), lane);
-          }
-        }
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(1, 4), GridPoint(1, 3), GridPoint(3, 3),
-              GridPoint(3, 1)],
-            ArrowDirection.up, PuzzlePalette.ink);
+        // Bent arrow pointing up: it leaves along the arrowhead's lane only.
+        _drawLane(
+          canvas,
+          Offset(cell * 3.5, cell * 1.7),
+          Offset(cell * 3.5, 0),
+          stroke,
+          PuzzlePalette.accent,
+        );
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [
+            GridPoint(1, 4),
+            GridPoint(1, 3),
+            GridPoint(3, 3),
+            GridPoint(3, 2),
+          ],
+          ArrowDirection.up,
+          PuzzlePalette.ink,
+        );
         break;
       case 3:
-        _drawStatic(canvas, cell, stroke,
-            const [GridPoint(1, 2), GridPoint(3, 2)],
-            ArrowDirection.right, PuzzlePalette.ink.withValues(alpha: 0.85));
+        _drawStatic(
+          canvas,
+          cell,
+          stroke,
+          const [GridPoint(1, 2), GridPoint(3, 2)],
+          ArrowDirection.right,
+          PuzzlePalette.ink.withValues(alpha: 0.85),
+        );
         final center = Offset(cell * 4, cell * 1);
         final r = cell * 0.42;
         canvas.drawCircle(center, r, Paint()..color = AppTheme.accent);
@@ -353,42 +388,46 @@ class _DemoPainter extends CustomPainter {
     }
   }
 
-  void _drawStatic(Canvas canvas, double cell, double stroke,
-      List<GridPoint> points, ArrowDirection direction, Color color) {
+  void _drawStatic(
+    Canvas canvas,
+    double cell,
+    double stroke,
+    List<GridPoint> points,
+    ArrowDirection direction,
+    Color color,
+  ) {
     final traced = PathGeometry.buildTracedPath(
       PuzzlePath(id: 'demo', points: points, direction: direction),
       cell,
     );
     canvas.drawPath(traced.polyline, _stroke(color, stroke));
-    _drawHead(canvas, traced.vertices[points.length - 1],
-        _angle(direction), stroke, color);
+    _drawHead(
+      canvas,
+      traced.vertices[points.length - 1],
+      _angle(direction),
+      stroke,
+      color,
+    );
   }
 
-  void _drawTracingSnapshot(Canvas canvas, double cell, double stroke) {
-    final path = PuzzlePath(
-      id: 'demo',
-      points: const [
-        GridPoint(0, 1),
-        GridPoint(2, 1),
-        GridPoint(2, 3),
-        GridPoint(4, 3),
-      ],
-      direction: ArrowDirection.right,
-    );
-    final trace = PathGeometry.buildTracedPath(path, cell);
-    final d = trace.length * 0.58;
-
-    final trail = math.min(cell * 1.3, d);
-    if (trail > 0) {
-      canvas.drawPath(
-        trace.metric.extractPath(d - trail, d),
-        _stroke(PuzzlePalette.accent.withValues(alpha: 0.18), stroke),
+  /// Dashed lane ahead of an arrowhead: the only path that must be clear.
+  void _drawLane(
+    Canvas canvas,
+    Offset from,
+    Offset to,
+    double stroke,
+    Color color,
+  ) {
+    final paint = _stroke(color.withValues(alpha: 0.5), stroke * 0.5);
+    final length = (to - from).distance;
+    final step = (to - from) / length;
+    for (double d = 0; d < length; d += stroke * 1.7) {
+      canvas.drawLine(
+        from + step * d,
+        from + step * math.min(d + stroke * 0.7, length),
+        paint,
       );
     }
-    canvas.drawPath(
-      trace.metric.extractPath(d, trace.length),
-      _stroke(PuzzlePalette.accent, stroke),
-    );
   }
 
   Paint _stroke(Color color, double width) {
@@ -413,8 +452,13 @@ class _DemoPainter extends CustomPainter {
     }
   }
 
-  void _drawHead(Canvas canvas, Offset position, double angle,
-      double stroke, Color color) {
+  void _drawHead(
+    Canvas canvas,
+    Offset position,
+    double angle,
+    double stroke,
+    Color color,
+  ) {
     final len = stroke * 2.7;
     final half = stroke * 1.35;
     canvas.save();

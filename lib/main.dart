@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'core/constants/app_constants.dart';
+import 'core/route_observer.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
 import 'screens/splash/splash_screen.dart';
@@ -26,6 +28,12 @@ import 'services/settings/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final font in ['Fredoka', 'LilitaOne']) {
+      final text = await rootBundle.loadString('assets/fonts/OFL-$font.txt');
+      yield LicenseEntryWithLineBreaks([font], text);
+    }
+  });
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   // Firebase and settings load in parallel; both are needed before the
@@ -120,14 +128,25 @@ class ArrowEscapeApp extends StatelessWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.light,
       navigatorObservers: [
+        appRouteObserver,
         if (analytics != null)
           FirebaseAnalyticsObserver(analytics: analytics),
       ],
+      // Dark status bar icons, except on screens that ask for light ones.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: child!,
+      ),
       initialRoute: '/splash',
       routes: {
         '/splash': (context) => const SplashScreen(),
         '/home': (context) => const HomeScreen(),
-        '/level_select': (context) => const LevelSelectScreen(),
+        '/level_select': (context) {
+          final args = ModalRoute.of(context)!.settings.arguments;
+          return LevelSelectScreen(
+            showAchievements: args is Map && args['achievements'] == true,
+          );
+        },
         '/game': (context) {
           final args = ModalRoute.of(context)!.settings.arguments as Map<String, dynamic>?;
           return GameScreen(

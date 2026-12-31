@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:arrow_escape/main.dart';
 import 'package:arrow_escape/screens/game/game_screen.dart';
+import 'package:arrow_escape/screens/home/home_logo.dart';
 import 'package:arrow_escape/models/level.dart';
 import 'package:arrow_escape/models/arrow.dart';
 
@@ -26,8 +27,8 @@ void main() {
 
     await tester.pumpAndSettle(const Duration(seconds: 3));
 
-    expect(find.text('Arrow Escape'), findsOneWidget);
-    expect(find.text('Continue'), findsOneWidget);
+    expect(find.byType(HomeLogo), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
     expect(find.text('Levels'), findsOneWidget);
     expect(find.text('Leaderboard'), findsOneWidget);
     expect(find.byTooltip('Settings'), findsOneWidget);

@@ -40,8 +40,7 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
       AdSize size = AdSize.banner;
       try {
         final width = MediaQuery.of(context).size.width.truncate();
-        final adaptiveSize =
-            await AdSize.getAnchoredAdaptiveBannerAdSize(
+        final adaptiveSize = await AdSize.getAnchoredAdaptiveBannerAdSize(
           Orientation.portrait,
           width,
         );
@@ -70,8 +69,9 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
 
   @override
   void dispose() {
-    ConsentService.instance.canRequestAdsListenable
-        .removeListener(_onConsentChanged);
+    ConsentService.instance.canRequestAdsListenable.removeListener(
+      _onConsentChanged,
+    );
     _bannerAd?.dispose();
     super.dispose();
   }

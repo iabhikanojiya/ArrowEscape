@@ -29,6 +29,9 @@ class SolverResult {
   });
 }
 
+/// Validates and rates levels with the strict generation check
+/// ([PathCollisionService.corridorIsClear]). In play an arrow needs only the
+/// lane ahead of its arrowhead, so "solvable" here always holds in the game.
 class PuzzleSolver {
   /// Checks if [level] is solvable (exists an order removing all paths).
   static bool isSolvable(Level level) => solve(level).solvable;
@@ -191,7 +194,7 @@ class PuzzleSolver {
   /// escapable whatever else is removed first. Repeatedly removing every
   /// currently escapable arrow therefore clears the board exactly when the
   /// level is solvable, with no search or backtracking. Uses the same
-  /// collision rule ([PathCollisionService.corridorIsClear]) against an
+  /// strict check ([PathCollisionService.corridorIsClear]) against an
   /// incrementally maintained occupancy set, so 200+ arrow boards validate
   /// in milliseconds. [SolverResult.exploredStates] is the number of peel
   /// rounds, i.e. the dependency depth.
@@ -257,9 +260,11 @@ class PuzzleSolver {
 
   static List<PuzzlePath> _validMoves(List<PuzzlePath> state, int boardSize) {
     final active = state.where((p) => p.state == PathState.active).toList();
+    final occupied = {for (final p in active) ...p.occupiedCells};
     final res = <PuzzlePath>[];
     for (final p in active) {
-      if (PathCollisionService.canPathEscape(p, state, boardSize)) {
+      if (PathCollisionService.corridorIsClear(
+          p.points, p.direction, occupied, boardSize)) {
         res.add(p);
       }
     }

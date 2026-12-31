@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,37 @@ import 'package:games_services/games_services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'economy/economy_service.dart';
+
+/// Time span of a leaderboard.
+enum LeaderboardRange { today, week, allTime }
+
+/// One player on the leaderboard.
+class LeaderboardEntry {
+  /// Below 1 when Google gives no rank (e.g. a private profile).
+  final int rank;
+  final String name;
+  final int score;
+  final Uint8List? photo;
+  final bool isMe;
+
+  const LeaderboardEntry({
+    required this.rank,
+    required this.name,
+    required this.score,
+    this.photo,
+    this.isMe = false,
+  });
+}
+
+class LeaderboardPage {
+  /// Best first.
+  final List<LeaderboardEntry> entries;
+
+  /// The signed-in player; null without a score in this time span.
+  final LeaderboardEntry? me;
+
+  const LeaderboardPage({required this.entries, this.me});
+}
 
 /// Google Play Games Services v2 (Android only), via `games_services`.
 ///
@@ -26,6 +58,8 @@ class PlayGamesService {
   // bounded to avoid hanging futures.
   static const Duration _authTimeout = Duration(seconds: 15);
   static const Duration _callTimeout = Duration(seconds: 10);
+  // Includes every player's photo, fetched one after another.
+  static const Duration _scoresTimeout = Duration(seconds: 30);
   // The interactive sign-in sheet waits on the player.
   static const Duration _interactiveTimeout = Duration(minutes: 2);
 
@@ -93,6 +127,88 @@ class PlayGamesService {
       await prefs.setInt(_lastSubmittedKey, coins);
     } catch (e) {
       _log('score submit failed: $e');
+    }
+  }
+
+  /// Best 25 players and the player's own place. Null if it couldn't load.
+  Future<LeaderboardPage?> loadLeaderboard(LeaderboardRange range) async {
+    if (!_isSupported || !_isSignedIn) return null;
+    final timeScope = switch (range) {
+      LeaderboardRange.today => TimeScope.today,
+      LeaderboardRange.week => TimeScope.week,
+      LeaderboardRange.allTime => TimeScope.allTime,
+    };
+    try {
+      // Let a score that is on its way arrive first.
+      await _submitQueue;
+      final (scores, mine) = await (
+        Leaderboards.loadLeaderboardScores(
+          androidLeaderboardID: coinsEarnedLeaderboardId,
+          scope: PlayerScope.global,
+          timeScope: timeScope,
+          forceRefresh: true,
+          maxResults: 25,
+        ).timeout(_scoresTimeout),
+        _loadMyScore(timeScope),
+      ).wait;
+      if (scores == null) return null;
+      return leaderboardPageFrom(scores, mine);
+    } catch (e) {
+      _log('loading scores failed: $e');
+      return null;
+    }
+  }
+
+  /// Null when the player has no score in this time span.
+  Future<LeaderboardScoreData?> _loadMyScore(TimeScope timeScope) async {
+    try {
+      return await Leaderboards.getPlayerScoreObject(
+        androidLeaderboardID: coinsEarnedLeaderboardId,
+        scope: PlayerScope.global,
+        timeScope: timeScope,
+      ).timeout(_callTimeout);
+    } catch (e) {
+      _log('own score unavailable: $e');
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  static LeaderboardPage leaderboardPageFrom(
+    List<LeaderboardScoreData> scores,
+    LeaderboardScoreData? mine,
+  ) {
+    bool isMine(LeaderboardScoreData s) {
+      if (mine == null) return false;
+      final id = s.scoreHolder.playerID, myId = mine.scoreHolder.playerID;
+      if (id != null && myId != null) return id == myId;
+      return s.rank == mine.rank &&
+          s.scoreHolder.displayName == mine.scoreHolder.displayName;
+    }
+
+    LeaderboardEntry entry(LeaderboardScoreData s, bool isMe) =>
+        LeaderboardEntry(
+          rank: s.rank,
+          name: s.scoreHolder.displayName,
+          score: s.rawScore,
+          photo: _decodePhoto(s.scoreHolder.iconImage),
+          isMe: isMe,
+        );
+
+    return LeaderboardPage(
+      entries: [for (final s in scores) entry(s, isMine(s))],
+      me: mine == null ? null : entry(mine, true),
+    );
+  }
+
+  /// Android sends photos as base64 with line breaks, or an empty string.
+  static Uint8List? _decodePhoto(String? data) {
+    final clean = data?.replaceAll(RegExp(r'\s'), '') ?? '';
+    if (clean.isEmpty) return null;
+    try {
+      return base64Decode(clean);
+    } on FormatException {
+      return null;
     }
   }
 

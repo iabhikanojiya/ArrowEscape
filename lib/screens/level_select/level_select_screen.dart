@@ -1,17 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/route_observer.dart';
 import '../../core/theme/app_theme.dart';
-import '../../game/levels/level_world.dart';
 import '../../services/achievements/achievement_service.dart';
-import '../../services/audio/audio_service.dart';
 import '../../services/haptics/haptic_service.dart';
 import '../../services/storage/storage_service.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/banner_ad_widget.dart';
-import '../../widgets/circle_button.dart';
+import '../../widgets/game_ui.dart';
+import '../../widgets/coin_flight.dart';
 import '../../widgets/economy_chips.dart';
 import 'achievements_view.dart';
+import 'level_tile.dart';
 
 class _Band {
   final String title;
@@ -46,18 +50,26 @@ const List<_Band> _bands = [
 ];
 
 class LevelSelectScreen extends StatefulWidget {
-  const LevelSelectScreen({super.key});
+  /// Opens on the Achievements tab instead of the levels.
+  final bool showAchievements;
+
+  const LevelSelectScreen({super.key, this.showAchievements = false});
 
   @override
   State<LevelSelectScreen> createState() => _LevelSelectScreenState();
 }
 
-class _LevelSelectScreenState extends State<LevelSelectScreen> {
+class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
   int _unlockedLevel = 1;
   Set<int> _completedLevels = {};
+
+  /// Completed levels per band, keyed by the band's first level.
+  Map<int, int> _doneInBand = {};
+  ScrollController? _scroll;
+  Size _listSize = Size.zero;
   bool _isLoading = true;
-  int _tab = 0;
-  bool _achievementsVisited = false;
+  late int _tab = widget.showAchievements ? 1 : 0;
+  late bool _achievementsVisited = widget.showAchievements;
   List<AchievementStatus> _achievements = const [];
   final Set<String> _claiming = {};
 
@@ -67,6 +79,24 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
     _loadProgress();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) appRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void dispose() {
+    appRouteObserver.unsubscribe(this);
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  /// Back on this screen after playing one or more levels.
+  @override
+  void didPopNext() => _loadProgress();
+
   Future<void> _loadProgress() async {
     final storage = createStorageService();
     await storage.init();
@@ -74,12 +104,20 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
     final completed = await storage.getCompletedLevels();
     final achievements = await _loadAchievements();
     if (mounted) {
+      final movedOn = unlocked != _unlockedLevel;
       setState(() {
+        _doneInBand = {
+          for (final band in _bands)
+            band.start: completed
+                .where((id) => id >= band.start && id <= band.end)
+                .length,
+        };
         _unlockedLevel = unlocked;
         _completedLevels = completed;
         _achievements = achievements;
         _isLoading = false;
       });
+      if (movedOn) _showCurrentLevel();
     }
   }
 
@@ -101,13 +139,16 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
     });
   }
 
-  Future<void> _claim(AchievementStatus achievement) async {
+  Future<void> _claim(AchievementStatus achievement, Offset? from) async {
     final id = achievement.def.id;
     if (_claiming.contains(id)) return;
     setState(() => _claiming.add(id));
     int? awarded;
     try {
       awarded = await AchievementService.instance.claim(id);
+      if (awarded != null && mounted) {
+        CoinFlight.fly(context, coins: awarded, from: from);
+      }
     } catch (e) {
       debugPrint('[Achievements] claim failed: $e');
     }
@@ -119,7 +160,6 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
     });
     if (awarded == null) return;
     HapticService.success();
-    AudioService.instance.play(GameSound.levelComplete);
     AchievementToast.show(
       context,
       title: achievement.def.title,
@@ -129,53 +169,19 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
 
   void _openLevel(int levelId) {
     HapticService.selectionClick();
-    Navigator.pushNamed(
-      context,
-      '/game',
-      arguments: {'levelNumber': levelId},
-    ).then((_) => _loadProgress());
+    Navigator.pushNamed(context, '/game', arguments: {'levelNumber': levelId});
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: gamePageColor,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 20, 8),
-              child:
-                  Row(
-                        children: [
-                          CircleButton(
-                            icon: Icons.arrow_back_ios_new_rounded,
-                            iconSize: 18,
-                            tooltip: 'Back',
-                            onTap: () => Navigator.pop(context),
-                          ),
-                          Expanded(
-                            child: Center(
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                child: Text(
-                                  _tab == 0 ? 'Levels' : 'Achievements',
-                                  key: ValueKey(_tab),
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.ink,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const CoinChip(),
-                        ],
-                      )
-                      .animate()
-                      .fadeIn(duration: 300.ms)
-                      .slideY(begin: -0.3, end: 0, curve: Curves.easeOut),
+            GameHeader(
+              title: _tab == 0 ? 'Levels' : 'Achievements',
+              trailing: const CoinChip(),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
@@ -192,7 +198,7 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : IndexedStack(
+                  : SmoothTabs(
                       index: _tab,
                       children: [
                         _buildLevelsTab(),
@@ -213,257 +219,158 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> {
     );
   }
 
+  static const _sidePadding = 20.0;
+  static const _gapX = 10.0;
+  static const _gapY = 12.0;
+  static const _headerHeight = 62.0;
+
+  static int _columnsFor(double width) => width >= 620 ? 7 : 5;
+
+  static double _tileWidth(double width) {
+    final columns = _columnsFor(width);
+    return (width - _sidePadding * 2 - _gapX * (columns - 1)) / columns;
+  }
+
+  /// Scroll position that puts [levelId]'s row about a third down the list.
+  double _offsetOf(int levelId) {
+    final columns = _columnsFor(_listSize.width);
+    final row = _tileWidth(_listSize.width) * LevelTile.aspect + _gapY;
+    var offset = 0.0;
+    for (final band in _bands) {
+      offset += _headerHeight;
+      if (levelId <= band.end) {
+        offset += ((levelId - band.start) ~/ columns) * row;
+        break;
+      }
+      offset += ((band.end - band.start) ~/ columns + 1) * row;
+    }
+    return math.max(0, offset - _listSize.height / 3);
+  }
+
+  void _showCurrentLevel() {
+    final scroll = _scroll;
+    if (scroll == null || !scroll.hasClients) return;
+    final target = _offsetOf(
+      _unlockedLevel,
+    ).clamp(0.0, scroll.position.maxScrollExtent);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      scroll.jumpTo(target);
+    } else {
+      scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeInOutCubic,
+      );
+    }
+  }
+
   Widget _buildLevelsTab() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final columns = width >= 620
-            ? 7
-            : width >= 480
-            ? 5
-            : 4;
-        return ListView.builder(
-          padding: const EdgeInsets.only(bottom: 12),
-          itemCount: _bands.length,
-          itemBuilder: (context, index) =>
-              _buildSection(_bands[index], index, columns),
+        _listSize = constraints.biggest;
+        final width = _tileWidth(_listSize.width);
+        _scroll ??= ScrollController(
+          initialScrollOffset: _offsetOf(_unlockedLevel),
+        );
+        // Slivers build only the tiles on screen, so 2000 levels stay smooth.
+        return GentleEntrance(
+          child: CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              for (final band in _bands) ...[
+                SliverToBoxAdapter(child: _buildHeader(band)),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: _sidePadding),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: _columnsFor(_listSize.width),
+                      crossAxisSpacing: _gapX,
+                      mainAxisExtent: width * LevelTile.aspect + _gapY,
+                    ),
+                    itemCount: band.end - band.start + 1,
+                    itemBuilder: (context, i) => Align(
+                      alignment: Alignment.topCenter,
+                      child: _buildTile(band.start + i, width),
+                    ),
+                  ),
+                ),
+              ],
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _buildSection(_Band band, int index, int columns) {
+  Widget _buildHeader(_Band band) {
     final count = band.end - band.start + 1;
-    final done = _completedLevels
-        .where((id) => id >= band.start && id <= band.end)
-        .length;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-      child:
-          Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        band.title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ink,
-                        ),
-                      ),
-                      const SizedBox(width: 9),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.chipFill,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Text(
-                          '$done/$count',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.subtleText,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    padding: EdgeInsets.zero,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 1,
-                    ),
-                    itemCount: count,
-                    itemBuilder: (context, i) =>
-                        _buildTile(band.start + i, index, i, columns),
-                  ),
-                ],
-              )
-              .animate(delay: (40 * index).ms)
-              .fadeIn(duration: 350.ms)
-              .slideY(begin: 0.04, end: 0, curve: Curves.easeOutCubic),
-    );
-  }
-
-  Widget _buildTile(int levelId, int bandIndex, int itemIndex, int columns) {
-    final isUnlocked =
-        AppConstants.unlockAllLevels || levelId <= _unlockedLevel;
-    final isCompleted = _completedLevels.contains(levelId);
-    final isCurrent = levelId == _unlockedLevel && !isCompleted;
-
-    final delayMs = bandIndex == 0 ? (itemIndex % columns) * 35 + 80 : 0;
-
-    final tile = _buildTileContent(levelId, isUnlocked, isCompleted, isCurrent);
-
-    if (delayMs == 0 || !isUnlocked) return tile;
-    return tile
-        .animate(delay: delayMs.ms)
-        .fadeIn(duration: 280.ms)
-        .scale(
-          begin: const Offset(0.85, 0.85),
-          end: const Offset(1, 1),
-          curve: Curves.easeOutBack,
-          duration: 320.ms,
-        );
-  }
-
-  Widget _buildTileContent(
-    int levelId,
-    bool isUnlocked,
-    bool isCompleted,
-    bool isCurrent,
-  ) {
-    final Color fill;
-    final Color numberColor;
-
-    if (isCurrent) {
-      fill = AppTheme.accent;
-      numberColor = Colors.white;
-    } else if (isUnlocked) {
-      fill = Colors.white;
-      numberColor = AppTheme.ink;
-    } else {
-      fill = const Color(0xFFF4F5FB);
-      numberColor = const Color(0xFFB4BAD6);
-    }
-
-    return Material(
-      color: fill,
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      elevation: 0,
-      child: InkWell(
-        onTap: isUnlocked ? () => _openLevel(levelId) : null,
-        child: Stack(
+    final done = _doneInBand[band.start] ?? 0;
+    return SizedBox(
+      height: _headerHeight,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          _sidePadding + 2,
+          12,
+          _sidePadding,
+          8,
+        ),
+        child: Row(
           children: [
-            Center(
-              child: isUnlocked
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$levelId',
-                          style: TextStyle(
-                            fontSize: isCurrent ? 15 : 16,
-                            fontWeight: FontWeight.w800,
-                            color: numberColor,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            LevelWorlds.shapeFor(levelId),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 7.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
-                              color: isCurrent
-                                  ? Colors.white.withValues(alpha: 0.92)
-                                  : AppTheme.subtleText.withValues(alpha: 0.95),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : Icon(
-                      Icons.lock_rounded,
-                      size: 17,
-                      color: numberColor.withValues(alpha: 0.75),
-                    ),
-            ),
-            if (!isUnlocked)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 9,
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
                 child: Text(
-                  '$levelId',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    color: numberColor.withValues(alpha: 0.55),
+                  band.title,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.displayFont,
+                    fontWeight: FontWeight.w400,
+                    fontSize: 22,
+                    color: AppTheme.ink,
                   ),
                 ),
               ),
-            if (isCompleted)
-              Positioned(
-                top: 7,
-                right: 7,
-                child: Container(
-                  width: 15,
-                  height: 15,
-                  decoration: BoxDecoration(
-                    color: isCurrent ? Colors.white : AppTheme.accent,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.check_rounded,
-                    size: 10,
-                    color: isCurrent ? AppTheme.accent : Colors.white,
-                  ),
+            ),
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: done == count ? AppTheme.accent : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                '$done/$count',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: done == count ? Colors.white : AppTheme.accent,
                 ),
               ),
-            if (isCurrent)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 9,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(3, (i) {
-                    return Container(
-                      width: 3.5,
-                      height: 3.5,
-                      margin: EdgeInsets.only(left: i == 0 ? 0 : 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        shape: BoxShape.circle,
-                      ),
-                    );
-                  }),
-                ),
-              ),
+            ),
           ],
         ),
       ),
-    ).decorate(isCurrent: isCurrent);
+    );
   }
-}
 
-extension _TileShadow on Widget {
-  Widget decorate({required bool isCurrent}) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: isCurrent
-                ? AppTheme.accent.withValues(alpha: 0.32)
-                : AppTheme.ink.withValues(alpha: 0.06),
-            blurRadius: isCurrent ? 14 : 8,
-            offset: Offset(0, isCurrent ? 6 : 3),
-          ),
-        ],
-      ),
-      child: this,
+  Widget _buildTile(int levelId, double width) {
+    final completed = _completedLevels.contains(levelId);
+    final unlocked =
+        AppConstants.unlockAllLevels || completed || levelId <= _unlockedLevel;
+    final state = completed
+        ? LevelTileState.completed
+        : levelId == _unlockedLevel
+        ? LevelTileState.current
+        : unlocked
+        ? LevelTileState.open
+        : LevelTileState.locked;
+    return LevelTile(
+      key: ValueKey(levelId),
+      levelId: levelId,
+      state: state,
+      width: width,
+      onTap: unlocked ? () => _openLevel(levelId) : null,
     );
   }
 }
@@ -487,8 +394,11 @@ class _TabSwitch extends StatelessWidget {
       height: 54,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: AppTheme.chipFill,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(color: Color(0xFFBFC8F2), offset: Offset(0, 4)),
+        ],
       ),
       child: Stack(
         children: [
@@ -513,12 +423,8 @@ class _TabSwitch extends StatelessWidget {
                         : const [Color(0xFF7B5CF0), Color(0xFF5B6FF5)],
                   ),
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.35),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0xFF2F3DAE), offset: Offset(0, 3)),
                   ],
                 ),
               ),

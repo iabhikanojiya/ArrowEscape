@@ -11,6 +11,15 @@ abstract class StorageService {
   Future<Set<int>> getCompletedLevels();
   Future<void> addCompletedLevel(int level);
   Future<int> getCompletedLevelsCount();
+
+  /// Best star count (1-3) per level. A completed level without an entry was
+  /// won before stars existed and counts as [legacyStars].
+  Future<Map<int, int>> getLevelStars();
+
+  /// Keeps the best result. Call before [addCompletedLevel].
+  Future<void> recordLevelStars(int level, int stars);
+
+  static const int legacyStars = 3;
   Future<void> resetProgress();
 }
 
@@ -67,8 +76,38 @@ class SharedPreferencesStorage implements StorageService {
   }
 
   @override
+  Future<Map<int, int>> getLevelStars() async {
+    await _ensureInit();
+    final raw = _prefs!.getString(AppConstants.storageKeyLevelStars);
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as Map<String, dynamic>).map(
+        (level, stars) =>
+            MapEntry(int.parse(level), (stars as num).toInt().clamp(1, 3)),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  @override
+  Future<void> recordLevelStars(int level, int stars) async {
+    final all = await getLevelStars();
+    final completed = await getCompletedLevels();
+    final best = all[level] ??
+        (completed.contains(level) ? StorageService.legacyStars : 0);
+    if (stars <= best) return;
+    all[level] = stars;
+    await _prefs!.setString(
+      AppConstants.storageKeyLevelStars,
+      jsonEncode(all.map((level, stars) => MapEntry('$level', stars))),
+    );
+  }
+
+  @override
   Future<void> resetProgress() async {
     await _ensureInit();
+    await _prefs!.remove(AppConstants.storageKeyLevelStars);
     await _prefs!.remove(AppConstants.storageKeyUnlockedLevel);
     await _prefs!.remove(AppConstants.storageKeyCompletedLevels);
     await _prefs!.remove(AppConstants.storageKeyCurrentLevel);
@@ -111,8 +150,21 @@ class InMemoryStorage implements StorageService {
   @override
   Future<int> getCompletedLevelsCount() async => _completedLevels.length;
 
+  final Map<int, int> _stars = {};
+
+  @override
+  Future<Map<int, int>> getLevelStars() async => Map.of(_stars);
+
+  @override
+  Future<void> recordLevelStars(int level, int stars) async {
+    final best = _stars[level] ??
+        (_completedLevels.contains(level) ? StorageService.legacyStars : 0);
+    if (stars > best) _stars[level] = stars;
+  }
+
   @override
   Future<void> resetProgress() async {
+    _stars.clear();
     _unlockedLevel = AppConstants.initialUnlockedLevel;
     _completedLevels.clear();
   }

@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/app_motion.dart';
+
 class AppTheme {
+  /// Everyday text.
+  static const String textFont = 'Fredoka';
+
+  /// Chunky face for numbers, titles and buttons. It has a single weight, so
+  /// always pair it with [FontWeight.w400]; bolder would be faked.
+  static const String displayFont = 'LilitaOne';
+
   static const Color ink = Color(0xFF111735);
   static const Color accent = Color(0xFF5B6FF5);
   static const Color danger = Color(0xFFEF4444);
   static const Color chipFill = Color(0xFFF1F2FA);
   static const Color heartRed = Color(0xFFF43F5E);
   static const Color coinGold = Color(0xFFF5B93F);
-  static const Color subtleText = Color(0xFF9AA3C2);
+  static const Color subtleText = Color(0xFF6F799E);
   static const Color dotLavender = Color(0xFFB9BEE0);
 
   static const Color primaryLight = accent;
@@ -17,6 +26,14 @@ class AppTheme {
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color backgroundDark = Color(0xFF1A1D23);
   static const Color surfaceDark = Color(0xFF242832);
+
+  // iOS keeps its own transition, which carries the swipe-back gesture.
+  static const _pageTransitions = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: SmoothPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    },
+  );
 
   static ThemeData get lightTheme {
     final colorScheme = ColorScheme.fromSeed(
@@ -29,9 +46,10 @@ class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: _pageTransitions,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: surfaceLight,
-      fontFamily: 'Inter',
+      fontFamily: textFont,
       textTheme: _textTheme(colorScheme),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -39,7 +57,7 @@ class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: true,
         titleTextStyle: _textTheme(colorScheme).titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
               color: colorScheme.onSurface,
             ),
         iconTheme: IconThemeData(color: colorScheme.onSurface),
@@ -52,6 +70,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(
+            fontFamily: textFont,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -64,6 +83,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(
+            fontFamily: textFont,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -88,7 +108,7 @@ class AppTheme {
         elevation: 8,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         titleTextStyle: _textTheme(colorScheme).titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
               color: colorScheme.onSurface,
             ),
         contentTextStyle: _textTheme(colorScheme).bodyLarge?.copyWith(
@@ -126,9 +146,10 @@ class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: _pageTransitions,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: surfaceDark,
-      fontFamily: 'Inter',
+      fontFamily: textFont,
       textTheme: _textTheme(colorScheme),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
@@ -136,7 +157,7 @@ class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: true,
         titleTextStyle: _textTheme(colorScheme).titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
               color: colorScheme.onSurface,
             ),
         iconTheme: IconThemeData(color: colorScheme.onSurface),
@@ -149,6 +170,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(
+            fontFamily: textFont,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -161,6 +183,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(
+            fontFamily: textFont,
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
@@ -185,7 +208,7 @@ class AppTheme {
         elevation: 8,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         titleTextStyle: _textTheme(colorScheme).titleLarge?.copyWith(
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
               color: colorScheme.onSurface,
             ),
         contentTextStyle: _textTheme(colorScheme).bodyLarge?.copyWith(
@@ -216,38 +239,45 @@ class AppTheme {
     return TextTheme(
       displayLarge: TextStyle(
         fontSize: 57,
-        fontWeight: FontWeight.w800,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
         letterSpacing: -0.25,
       ),
       displayMedium: TextStyle(
         fontSize: 45,
-        fontWeight: FontWeight.w700,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       displaySmall: TextStyle(
         fontSize: 36,
-        fontWeight: FontWeight.w700,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       headlineLarge: TextStyle(
         fontSize: 32,
-        fontWeight: FontWeight.w700,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       headlineMedium: TextStyle(
         fontSize: 28,
-        fontWeight: FontWeight.w600,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       headlineSmall: TextStyle(
         fontSize: 24,
-        fontWeight: FontWeight.w600,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       titleLarge: TextStyle(
         fontSize: 22,
-        fontWeight: FontWeight.w600,
+        fontFamily: displayFont,
+        fontWeight: FontWeight.w400,
         color: colorScheme.onSurface,
       ),
       titleMedium: TextStyle(

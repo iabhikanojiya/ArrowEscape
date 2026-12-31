@@ -3,7 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
@@ -24,12 +24,19 @@ import '../../services/storage/storage_service.dart';
 import '../../services/analytics_service.dart';
 import '../../services/tips_service.dart';
 import '../../widgets/ad_unavailable_dialog.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/banner_ad_widget.dart';
 import '../../widgets/blocked_tip_dialog.dart';
+import '../../widgets/circle_button.dart';
+import '../../widgets/coin_3d.dart';
+import '../../widgets/coin_flight.dart';
+import '../../widgets/economy_chips.dart';
+import '../../widgets/game_background.dart';
+import '../../widgets/game_ui.dart';
 import '../../widgets/insufficient_coins_dialog.dart';
 import '../../widgets/lives_display.dart';
 import '../../widgets/out_of_lives_dialog.dart';
-import '../../widgets/reward_animation.dart';
+import 'level_complete_screen.dart';
 
 class GameScreen extends StatefulWidget {
   final int levelNumber;
@@ -41,8 +48,7 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen>
-    with WidgetsBindingObserver {
+class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   PuzzleEngine? _engine;
   Level? _level;
 
@@ -53,13 +59,14 @@ class _GameScreenState extends State<GameScreen>
   String? _hintPathId;
   Timer? _hintTimer;
   bool _isShowingCompletion = false;
+  bool _hasLeft = false;
   bool _isShowingOutOfLives = false;
   Timer? _outOfLivesTimer;
+  Timer? _completionTimer;
   bool _blockedTipChecked = false;
   int _lives = 3;
   bool _completionRewardGranted = false;
   int _lastRewardCoins = 0;
-  bool _lastWasFirstCompletion = true;
   bool _isHintRewardLoading = false;
   bool _isHintProcessing = false;
   bool _isLifeRewardLoading = false;
@@ -157,6 +164,21 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
+  /// False once the player has left this screen, including while its exit
+  /// transition still runs ([mounted] is true then, but a dialog opened at
+  /// that point would be stranded on top of the previous screen).
+  bool get _isOnScreen => mounted && (ModalRoute.of(context)?.isActive ?? true);
+
+  /// Shows a rewarded ad; an ad SDK error counts as "no reward" so the
+  /// loading state is always cleared.
+  Future<bool> _showRewardedAd(RewardPurpose purpose) async {
+    try {
+      return await AdmobService.instance.showRewarded(purpose: purpose);
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _clearHint({bool notify = true}) {
     _hintTimer?.cancel();
     _hintTimer = null;
@@ -178,7 +200,7 @@ class _GameScreenState extends State<GameScreen>
       if (!_isShowingOutOfLives) {
         _outOfLivesTimer?.cancel();
         _outOfLivesTimer = Timer(const Duration(milliseconds: 200), () {
-          if (!mounted) return;
+          if (!_isOnScreen) return;
           if (_isShowingOutOfLives || _isShowingCompletion) return;
           if (_game.isLevelComplete) return;
           if (_lives != 0) {
@@ -208,7 +230,7 @@ class _GameScreenState extends State<GameScreen>
       AnalyticsService.logOutOfLives(widget.levelNumber);
       _outOfLivesTimer?.cancel();
       _outOfLivesTimer = Timer(const Duration(milliseconds: 700), () {
-        if (!mounted) return;
+        if (!_isOnScreen) return;
         if (_isShowingOutOfLives || _isShowingCompletion) return;
         if (_game.isLevelComplete) return;
         if (_lives != 0) return;
@@ -224,7 +246,7 @@ class _GameScreenState extends State<GameScreen>
     if (!await TipsService.shouldShowBlockedTip()) return;
     // Let the red flash and shake play first.
     await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted ||
+    if (!_isOnScreen ||
         _isShowingOutOfLives ||
         _isShowingCompletion ||
         _game.isLevelComplete) {
@@ -232,10 +254,9 @@ class _GameScreenState extends State<GameScreen>
       return;
     }
     await TipsService.markBlockedTipShown();
-    if (!mounted) return;
-    await showDialog<void>(
+    if (!mounted || !_isOnScreen) return;
+    await showAppDialog<void>(
       context: context,
-      barrierColor: Colors.white.withValues(alpha: 0.88),
       builder: (_) => const BlockedTipDialog(),
     );
   }
@@ -243,10 +264,9 @@ class _GameScreenState extends State<GameScreen>
   void _showOutOfLivesDialog() {
     if (_isShowingOutOfLives) return;
     setState(() => _isShowingOutOfLives = true);
-    showDialog(
+    showAppDialog(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.white.withValues(alpha: 0.88),
       builder: (context) => OutOfLivesDialog(
         onWatchAd: _handleWatchAdForLife,
         onRestart: _handleRestartFromOutOfLives,
@@ -269,9 +289,7 @@ class _GameScreenState extends State<GameScreen>
     AnalyticsService.logCrashlytics(
       'rewarded_ad_started placement=extra_life level=${widget.levelNumber}',
     );
-    final earned = await AdmobService.instance.showRewarded(
-      purpose: RewardPurpose.extraLife,
-    );
+    final earned = await _showRewardedAd(RewardPurpose.extraLife);
     _isLifeRewardLoading = false;
     if (!mounted) return;
     if (mounted) setState(() {});
@@ -303,14 +321,11 @@ class _GameScreenState extends State<GameScreen>
     } else {
       AnalyticsService.logRewardedAdFailed('extra_life', 'no_ad_available');
       if (!context.mounted) return;
-      showDialog(
+      showAppDialog(
         context: context,
-        barrierColor: Colors.white.withValues(alpha: 0.88),
-        builder: (context) => AdUnavailableDialog.forLives(
-          onRestart: () {
-            Navigator.pop(context);
-            _restartLevel(reason: 'out_of_lives');
-          },
+        // The dialog closes itself before running its callbacks.
+        builder: (_) => AdUnavailableDialog.forLives(
+          onRestart: () => _restartLevel(reason: 'out_of_lives'),
         ),
       );
     }
@@ -344,7 +359,12 @@ class _GameScreenState extends State<GameScreen>
     final durationSeconds = _levelStartTime != null
         ? DateTime.now().difference(_levelStartTime!).inSeconds
         : 0;
-    await _saveProgress();
+    try {
+      await _saveProgress();
+    } catch (e, stack) {
+      // The player must still get the screen that leads to the next level.
+      debugPrint('Saving level completion failed: $e\n$stack');
+    }
 
     if (!mounted) return;
     setState(() => _isShowingCompletion = true);
@@ -367,24 +387,20 @@ class _GameScreenState extends State<GameScreen>
     HapticService.success();
     AudioService.instance.play(GameSound.levelComplete);
 
-    if (mounted && _lastRewardCoins > 0) {
-      Future.delayed(const Duration(milliseconds: 350), () {
-        if (mounted) RewardOverlay.show(context, _lastRewardCoins);
-      });
-    }
-    Future.delayed(const Duration(milliseconds: 950), () {
-      if (mounted && _isShowingCompletion) _showCompletionDialog();
+    _completionTimer = Timer(const Duration(milliseconds: 600), () {
+      if (_isOnScreen && _isShowingCompletion) _showCompletionScreen();
     });
   }
+
+  /// One star per heart left; winning always earns at least one.
+  int get _starsEarned => _lives.clamp(1, 3);
 
   Future<void> _saveProgress() async {
     final storage = createStorageService();
     await storage.init();
     await _economy.init();
 
-    final completedBefore = await storage.getCompletedLevels();
-    final wasAlreadyCompleted = completedBefore.contains(widget.levelNumber);
-
+    await storage.recordLevelStars(widget.levelNumber, _starsEarned);
     await storage.addCompletedLevel(widget.levelNumber);
 
     final currentUnlocked = await storage.getUnlockedLevel();
@@ -395,59 +411,116 @@ class _GameScreenState extends State<GameScreen>
     }
 
     await _economy.addCoins(3);
+    // The counter shows them once they have flown in on the next screen.
+    CoinFlight.hold(3);
+    _heldCoins = 3;
+    if (!mounted) _releaseHeldCoins();
     _lastRewardCoins = 3;
     // Unlocks First Step / world achievements right away, after the +3 so the
     // level reward never waits on it. Rewards are still claimed manually.
     unawaited(AchievementService.instance.syncUnlocks());
-    _lastWasFirstCompletion = !wasAlreadyCompleted;
   }
 
   EconomyService get _economy => EconomyProvider.instance;
 
-  void _showCompletionDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      barrierColor: Colors.white.withValues(alpha: 0.88),
-      builder: (context) => _LevelCompleteDialog(
-        moveCount: _game.moveCount,
-        levelNumber: widget.levelNumber,
-        coinsEarned: _lastRewardCoins,
-        isFirstCompletion: _lastWasFirstCompletion,
-        onNextLevel: _goToNextLevel,
-        onReplay: _restartLevel,
-        onLevelSelect: _goToLevelSelect,
+  /// Won coins the counter doesn't show yet.
+  int _heldCoins = 0;
+
+  void _releaseHeldCoins() {
+    CoinFlight.releaseLater(_heldCoins);
+    _heldCoins = 0;
+  }
+
+  void _showCompletionScreen() {
+    // From here on the completion screen lets them fly.
+    _heldCoins = 0;
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        settings: const RouteSettings(name: '/level_complete'),
+        transitionDuration: const Duration(milliseconds: 350),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(
+              opacity: animation.drive(CurveTween(curve: Curves.easeInOut)),
+              child: child,
+            ),
+        pageBuilder: (_, _, _) => LevelCompleteScreen(
+          levelNumber: widget.levelNumber,
+          moveCount: _game.moveCount,
+          stars: _starsEarned,
+          coinsEarned: _lastRewardCoins,
+          onNextLevel: widget.levelNumber < AppConstants.maxLevels
+              ? () => _leaveCompletion(_goToNextLevel)
+              : null,
+          onHome: () => _leaveCompletion(_goHome),
+          onBack: () => _leaveCompletion(_goToPreviousScreen),
+          onDoubleCoins: _doubleCoins,
+        ),
       ),
     );
   }
 
-  void _goToNextLevel() {
-    Navigator.pop(context);
-    _isShowingCompletion = false;
-    Navigator.pushReplacementNamed(
-      context,
-      '/game',
-      arguments: {'levelNumber': widget.levelNumber + 1},
-    );
+  /// Runs [action] once: a second quick tap must not navigate again.
+  void _leaveCompletion(void Function(NavigatorState navigator) action) {
+    if (_hasLeft || !mounted) return;
+    _hasLeft = true;
+    HapticService.lightImpact();
+    AudioService.instance.play(GameSound.button);
+    action(Navigator.of(context));
   }
 
-  void _goToLevelSelect() {
-    Navigator.pop(context);
-    _isShowingCompletion = false;
-    Navigator.pop(context);
+  /// Replaces the completion screen and this finished level together.
+  void _goToNextLevel(NavigatorState navigator) {
+    final thisLevel = ModalRoute.of(context);
+    var passedThisLevel = false;
+    navigator.pushNamedAndRemoveUntil('/game', (route) {
+      if (passedThisLevel) return true;
+      passedThisLevel = route == thisLevel;
+      return false;
+    }, arguments: {'levelNumber': widget.levelNumber + 1});
+  }
+
+  void _goHome(NavigatorState navigator) => navigator.popUntil(
+    (route) => route.isFirst || route.settings.name == '/home',
+  );
+
+  void _goToPreviousScreen(NavigatorState navigator) {
+    final thisLevel = ModalRoute.of(context);
+    navigator.popUntil((route) => route == thisLevel);
+    navigator.pop();
+  }
+
+  /// Rewarded ad on the completion screen: pays the level's coins once more.
+  Future<bool> _doubleCoins() async {
+    AnalyticsService.logRewardedAdStarted('double_coins', widget.levelNumber);
+    final earned = await _showRewardedAd(RewardPurpose.doubleCoins);
+    if (!earned) {
+      AnalyticsService.logRewardedAdFailed('double_coins', 'no_reward');
+      return false;
+    }
+    try {
+      await _economy.addCoins(_lastRewardCoins);
+    } catch (_) {
+      return false;
+    }
+    AnalyticsService.logRewardedAdCompleted('double_coins', widget.levelNumber);
+    AnalyticsService.logCoinsEarned(
+      _lastRewardCoins,
+      'double_coins',
+      widget.levelNumber,
+    );
+    HapticService.success();
+    return true;
   }
 
   void _restartLevel({String reason = 'manual'}) {
+    // The level is won and its completion screen is about to open.
+    if (_completionRewardGranted) return;
     AnalyticsService.logLevelRestarted(widget.levelNumber, reason);
     AnalyticsService.logCrashlytics(
       'level_restarted level=${widget.levelNumber} reason=$reason',
     );
     AnalyticsService.setCrashlyticsContext(level: widget.levelNumber, lives: 3);
     _levelStartTime = DateTime.now();
-    if (_isShowingCompletion) {
-      Navigator.pop(context);
-      _isShowingCompletion = false;
-    }
     if (_isShowingOutOfLives) {
       _isShowingOutOfLives = false;
       if (Navigator.canPop(context)) {
@@ -509,13 +582,8 @@ class _GameScreenState extends State<GameScreen>
       'rewarded_ad_started placement=hint level=${widget.levelNumber}',
     );
     // Resolves only after the user returns from the ad.
-    final earned = await AdmobService.instance.showRewarded(
-      purpose: RewardPurpose.hint,
-    );
-    if (!mounted) {
-      setState(() => _isHintRewardLoading = false);
-      return;
-    }
+    final earned = await _showRewardedAd(RewardPurpose.hint);
+    if (!mounted) return;
     setState(() => _isHintRewardLoading = false);
     if (earned) {
       AnalyticsService.logRewardedAdCompleted('hint', widget.levelNumber);
@@ -531,15 +599,12 @@ class _GameScreenState extends State<GameScreen>
     } else {
       AnalyticsService.logRewardedAdFailed('hint', 'no_ad_available');
       if (!mounted) return;
-      showDialog(
+      showAppDialog(
         context: context,
-        barrierColor: Colors.white.withValues(alpha: 0.88),
-        builder: (dialogContext) => AdUnavailableDialog.forHint(
-          onTryAgain: () {
-            Navigator.pop(dialogContext);
-            _handleHintRewardedFlow();
-          },
-          onClose: () => Navigator.pop(dialogContext),
+        // The dialog closes itself before running its callbacks.
+        builder: (_) => AdUnavailableDialog.forHint(
+          onTryAgain: _handleHintRewardedFlow,
+          onClose: () {},
         ),
       );
     }
@@ -602,9 +667,8 @@ class _GameScreenState extends State<GameScreen>
       if (mounted) setState(() {});
       if (!mounted) return;
       if (!context.mounted) return;
-      showDialog(
+      showAppDialog(
         context: context,
-        barrierColor: Colors.white.withValues(alpha: 0.88),
         builder: (context) => InsufficientCoinsDialog(
           onWatchAd: () async {
             Navigator.pop(context);
@@ -629,6 +693,8 @@ class _GameScreenState extends State<GameScreen>
     _persistProgress();
     _hintTimer?.cancel();
     _outOfLivesTimer?.cancel();
+    _completionTimer?.cancel();
+    _releaseHeldCoins();
     super.dispose();
   }
 
@@ -639,65 +705,78 @@ class _GameScreenState extends State<GameScreen>
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _goBack();
       },
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: SafeArea(
-          child: Stack(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: AppTheme.accent,
+          body: Stack(
             children: [
-              Column(
-                children: [
-                  _buildTopBar(),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 4,
-                      ),
-                      child: Center(
-                        child: _loading
-                            ? const CircularProgressIndicator(strokeWidth: 2)
-                            : PuzzleBoard(
-                                engine: _game,
-                                restartToken: _restartToken,
-                                hintPathId: _hintPathId,
-                                onTapPath: _onBoardTap,
-                                onBlockedTap: _onBlockedTap,
-                                onMoveCompleted: _onMoveCompleted,
-                              ),
-                      ),
+              const Positioned.fill(child: GameBackground()),
+              SafeArea(
+                child: Stack(
+                  children: [
+                    Column(
+                      children: [
+                        _buildTopBar(),
+                        Expanded(
+                          child: _BoardCard(
+                            child: _loading
+                                ? const CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  )
+                                : GentleEntrance(
+                                    child: PuzzleBoard(
+                                      engine: _game,
+                                      restartToken: _restartToken,
+                                      hintPathId: _hintPathId,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 12,
+                                      ),
+                                      onTapPath: _onBoardTap,
+                                      onBlockedTap: _onBlockedTap,
+                                      onMoveCompleted: _onMoveCompleted,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        if (!_loading) ...[
+                          const SizedBox(height: 10),
+                          _buildMovesCaption(),
+                        ],
+                        _buildBottomControls(),
+                        const BannerAdWidget(),
+                      ],
                     ),
-                  ),
-                  if (!_loading) ...[
-                    const SizedBox(height: 2),
-                    _buildMovesCaption(),
-                  ],
-                  _buildBottomControls(),
-                  const BannerAdWidget(),
-                ],
-              ),
-              if (_isLifeRewardLoading)
-                Positioned.fill(
-                  child: Container(
-                    color: Colors.white.withValues(alpha: 0.75),
-                    child: const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(strokeWidth: 2),
-                          SizedBox(height: 12),
-                          Text(
-                            'Loading ad...',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.subtleText,
+                    if (_isLifeRewardLoading)
+                      Positioned.fill(
+                        child: Container(
+                          color: const Color(0xCC1B2263),
+                          child: const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(height: 12),
+                                Text(
+                                  'Loading ad...',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
@@ -707,9 +786,9 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _buildTopBar() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       child: SizedBox(
-        height: 48,
+        height: 50,
         child: Stack(
           children: [
             Align(
@@ -717,36 +796,28 @@ class _GameScreenState extends State<GameScreen>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _CircleButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconSize: 18,
+                  CircleButton(
+                    icon: Icons.arrow_back_rounded,
                     tooltip: 'Back',
+                    size: 44,
                     onTap: () {
                       HapticService.lightImpact();
                       AudioService.instance.play(GameSound.button);
                       _goBack();
                     },
                   ),
-                  const SizedBox(width: 8),
-                  _CircleButton(
+                  const SizedBox(width: 5),
+                  CircleButton(
                     icon: Icons.refresh_rounded,
                     tooltip: 'Restart',
+                    size: 44,
                     onTap: _restartLevel,
                   ),
                 ],
               ),
             ),
-            Center(
-              child: LivesDisplay(lives: _lives)
-                  .animate(key: ValueKey(_lives))
-                  .scale(
-                    begin: const Offset(0.85, 0.85),
-                    end: const Offset(1, 1),
-                    curve: Curves.easeOutBack,
-                    duration: 320.ms,
-                  ),
-            ),
-            Align(alignment: Alignment.centerRight, child: _CoinChip()),
+            Center(child: LivesDisplay(lives: _lives)),
+            Align(alignment: Alignment.centerRight, child: const CoinChip()),
           ],
         ),
       ),
@@ -761,17 +832,16 @@ class _GameScreenState extends State<GameScreen>
         TextSpan(
           text: 'LEVEL ${widget.levelNumber}',
           style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2.5,
-            color: AppTheme.subtleText,
+            fontSize: 16,
+            fontFamily: AppTheme.displayFont,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 0.8,
+            color: Colors.white,
           ),
           children: [
             TextSpan(
               text: '   ·   ',
-              style: TextStyle(
-                color: AppTheme.dotLavender.withValues(alpha: 0.8),
-              ),
+              style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
             ),
             TextSpan(text: '${_game.moveCount} MOVES'),
           ],
@@ -791,14 +861,14 @@ class _GameScreenState extends State<GameScreen>
         !_isHintProcessing &&
         _hintPathId == null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 20),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          _CircleButton(
+          CircleButton(
             icon: Icons.undo_rounded,
             tooltip: 'Undo',
-            size: 48,
+            size: 58,
             onTap: canUndo ? _undoMove : null,
           ),
           const SizedBox(width: 10),
@@ -808,148 +878,35 @@ class _GameScreenState extends State<GameScreen>
               builder: (context, coins, _) {
                 final hasCoins = coins >= 10;
                 final canHint = canHintBase;
-                if (_isHintRewardLoading) {
-                  return _HintPill(
-                    enabled: false,
-                    onTap: null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppTheme.ink.withValues(alpha: 0.5),
-                          ),
+                return Tooltip(
+                  message: 'Hint',
+                  excludeFromSemantics: true,
+                  child: _isHintRewardLoading
+                      ? const ChunkyTextButton(
+                          label: 'Loading ad...',
+                          height: 60,
+                          fontSize: 16,
+                          onTap: null,
+                        )
+                      : ChunkyTextButton(
+                          label: 'Hint',
+                          semanticLabel: hasCoins
+                              ? 'Hint, ${AppConstants.hintCostCoins} coins'
+                              : 'Hint, Watch Ad',
+                          icon: Icons.lightbulb_outline_rounded,
+                          height: 60,
+                          onTap: canHint ? _showHint : null,
+                          trailing: _HintPrice(paidWithCoins: hasCoins),
                         ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Loading ad...',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.subtleText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                if (hasCoins) {
-                  return _HintPill(
-                    enabled: canHint,
-                    onTap: canHint ? _showHint : null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.lightbulb_outline_rounded,
-                          size: 18,
-                          color: AppTheme.ink.withValues(
-                            alpha: canHint ? 1.0 : 0.28,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Hint',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.ink.withValues(
-                              alpha: canHint ? 1.0 : 0.28,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.monetization_on_rounded,
-                                size: 12,
-                                color: AppTheme.coinGold,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                '10',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.ink.withValues(
-                                    alpha: canHint ? 1.0 : 0.28,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                return _HintPill(
-                  enabled: canHint,
-                  onTap: canHint ? _showHint : null,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.lightbulb_outline_rounded,
-                        size: 18,
-                        color: AppTheme.ink.withValues(
-                          alpha: canHint ? 1.0 : 0.28,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Hint',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.ink.withValues(
-                            alpha: canHint ? 1.0 : 0.28,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.play_arrow_rounded,
-                        size: 16,
-                        color: AppTheme.accent.withValues(
-                          alpha: canHint ? 1.0 : 0.28,
-                        ),
-                      ),
-                      Text(
-                        'Watch Ad',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.accent.withValues(
-                            alpha: canHint ? 1.0 : 0.28,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 );
               },
             ),
           ),
           const SizedBox(width: 10),
-          _CircleButton(
+          CircleButton(
             icon: Icons.home_outlined,
             tooltip: 'Home',
-            size: 48,
+            size: 58,
             onTap: () {
               HapticService.lightImpact();
               AudioService.instance.play(GameSound.button);
@@ -962,281 +919,66 @@ class _GameScreenState extends State<GameScreen>
   }
 }
 
-class _CircleButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onTap;
-  final double size;
-  final double iconSize;
-
-  const _CircleButton({
-    required this.icon,
-    required this.tooltip,
-    this.onTap,
-    this.size = 44,
-    this.iconSize = 20,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final button = Tooltip(
-      message: tooltip,
-      child: Material(
-        color: AppTheme.chipFill,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              icon,
-              size: iconSize,
-              color: AppTheme.ink.withValues(alpha: enabled ? 1.0 : 0.28),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return Semantics(button: true, label: tooltip, child: button);
-  }
-}
-
-class _HintPill extends StatelessWidget {
+/// White board the puzzle lies on.
+class _BoardCard extends StatelessWidget {
   final Widget child;
-  final VoidCallback? onTap;
-  final bool enabled;
 
-  const _HintPill({required this.child, this.onTap, this.enabled = true});
+  const _BoardCard({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Hint',
-      child: Material(
-        color: AppTheme.chipFill,
-        borderRadius: BorderRadius.circular(26),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
-            child: Opacity(opacity: enabled ? 1.0 : 0.6, child: child),
-          ),
-        ),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(color: Color(0xFF2F3DAE), offset: Offset(0, 6)),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Center(child: child),
       ),
     );
   }
 }
 
-class _CoinChip extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final economy = EconomyProvider.instance;
-    return ValueListenableBuilder<int>(
-      valueListenable: economy.coinsListenable,
-      builder: (context, coins, _) {
-        return Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-              decoration: BoxDecoration(
-                color: AppTheme.chipFill,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.monetization_on_rounded,
-                    size: 15,
-                    color: AppTheme.coinGold,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '$coins',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.ink,
-                    ),
-                  ),
-                ],
-              ),
-            )
-            .animate(key: ValueKey(coins))
-            .scaleXY(
-              begin: 0.92,
-              end: 1,
-              curve: Curves.easeOutBack,
-              duration: 260.ms,
-            );
-      },
-    );
-  }
-}
+/// What the next hint costs: coins, or an ad when there aren't enough.
+class _HintPrice extends StatelessWidget {
+  final bool paidWithCoins;
 
-class _LevelCompleteDialog extends StatelessWidget {
-  final int moveCount;
-  final int levelNumber;
-  final int coinsEarned;
-  final bool isFirstCompletion;
-  final VoidCallback onNextLevel;
-  final VoidCallback onReplay;
-  final VoidCallback onLevelSelect;
-
-  const _LevelCompleteDialog({
-    required this.moveCount,
-    required this.levelNumber,
-    this.coinsEarned = 0,
-    this.isFirstCompletion = true,
-    required this.onNextLevel,
-    required this.onReplay,
-    required this.onLevelSelect,
-  });
+  const _HintPrice({required this.paidWithCoins});
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 330),
-        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 30),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(
-              color: AppTheme.ink.withValues(alpha: 0.10),
-              blurRadius: 40,
-              offset: const Offset(0, 20),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (paidWithCoins)
+            const Coin3D(size: 18)
+          else
+            const Icon(
+              Icons.smart_display_rounded,
+              size: 17,
+              color: AppTheme.accent,
             ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-                  width: 66,
-                  height: 66,
-                  decoration: BoxDecoration(
-                    color: AppTheme.accent.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.check_rounded,
-                    size: 34,
-                    color: AppTheme.accent,
-                  ),
-                )
-                .animate(delay: 60.ms)
-                .scale(
-                  begin: const Offset(0.4, 0.4),
-                  end: const Offset(1, 1),
-                  curve: Curves.easeOutBack,
-                  duration: 480.ms,
-                ),
-            const SizedBox(height: 18),
-            Text(
-              'Level Complete!',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AppTheme.ink,
-                letterSpacing: -0.2,
-              ),
-            ).animate(delay: 140.ms).fadeIn(duration: 300.ms),
-            const SizedBox(height: 6),
-            Text(
-              '$moveCount moves · level $levelNumber',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: AppTheme.subtleText,
-              ),
-            ).animate(delay: 200.ms).fadeIn(duration: 300.ms),
-            if (coinsEarned > 0) ...[
-              const SizedBox(height: 16),
-              Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.coinGold.withValues(alpha: 0.13),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.monetization_on_rounded,
-                          size: 16,
-                          color: AppTheme.coinGold,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '+$coinsEarned${isFirstCompletion ? '' : ' · replay'}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFFB47F13),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                  .animate(delay: 280.ms)
-                  .fadeIn()
-                  .slideY(begin: 0.25, curve: Curves.easeOut, duration: 320.ms),
-            ],
-            const SizedBox(height: 26),
-            Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: onLevelSelect,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppTheme.subtleText,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                        ),
-                        child: const Text(
-                          'Levels',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        onPressed: onNextLevel,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.accent,
-                          foregroundColor: Colors.white,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: const Text(
-                          'Next Level',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-                .animate(delay: 340.ms)
-                .fadeIn(duration: 320.ms)
-                .slideY(begin: 0.15, curve: Curves.easeOut),
-          ],
-        ),
+          const SizedBox(width: 4),
+          Text(
+            paidWithCoins ? '${AppConstants.hintCostCoins}' : 'Watch Ad',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.ink,
+            ),
+          ),
+        ],
       ),
     );
   }

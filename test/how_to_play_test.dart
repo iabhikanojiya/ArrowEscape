@@ -30,6 +30,7 @@ void main() {
     expect(find.text('The arrowhead shows the way'), findsOneWidget);
     expect(find.text('Tap a free arrow'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Clear the board'), 200);
+    await tester.pumpAndSettle();
     expect(find.text('Blocked costs a heart'), findsOneWidget);
     expect(find.text('Clear the board'), findsOneWidget);
     expect(tester.takeException(), isNull);

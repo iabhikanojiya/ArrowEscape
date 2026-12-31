@@ -42,7 +42,7 @@ void main() {
           same(blocker));
     });
 
-    test('multi-row path sweeps all its rows when moving right', () {
+    test('only the row of the arrowhead matters for a bent path', () {
       final mover = path('m', [
         [0, 0],
         [0, 2],
@@ -59,7 +59,8 @@ void main() {
 
       expect(
           PathCollisionService.canPathEscape(mover, [mover, blockerAbove], 9),
-          isFalse);
+          isTrue,
+          reason: 'row 0 only holds the tail, the body follows the head');
       expect(
           PathCollisionService.canPathEscape(mover, [mover, blockerBelow], 9),
           isFalse);
@@ -115,8 +116,8 @@ void main() {
       final p4 = engine.getPathById('4')!;
       expect(engine.canPathMove(p1), isTrue);
       expect(engine.canPathMove(p3), isTrue);
-      expect(engine.canPathMove(p4), isFalse,
-          reason: 'blocked by path 3 sweeping row 5');
+      expect(engine.canPathMove(p4), isTrue,
+          reason: 'row 4 is free ahead of its head; path 3 is in row 5');
       expect(engine.canPathMove(p2), isFalse,
           reason: 'blocked by path 4 occupying column 6');
     });

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../widgets/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/reward_purpose.dart';
 import '../../services/admob_service.dart';
@@ -11,12 +12,15 @@ import '../../services/audio/audio_service.dart';
 import '../../services/consent_service.dart';
 import '../../services/economy/economy_service.dart';
 import '../../services/haptics/haptic_service.dart';
-import '../../services/play_games_service.dart';
 import '../../services/settings/settings_service.dart';
 import '../../services/storage/storage_service.dart';
 import '../../widgets/banner_ad_widget.dart';
-import '../../widgets/circle_button.dart';
+import '../../widgets/chunky_button.dart';
+import '../../widgets/coin_3d.dart';
+import '../../widgets/coin_flight.dart';
+import '../../widgets/game_ui.dart';
 import '../../widgets/earn_coins_section.dart';
+import '../leaderboard/leaderboard_screen.dart';
 import '../../widgets/economy_chips.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -27,6 +31,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final GlobalKey _earnKey = GlobalKey();
   bool _hapticsEnabled = true;
   bool _soundEnabled = true;
   bool _isLoading = true;
@@ -67,18 +72,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (value && _hapticsEnabled) HapticService.selectionClick();
   }
 
-  Future<void> _openLeaderboard() async {
+  void _openLeaderboard() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    final opened = await PlayGamesService.instance.showLeaderboards();
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-            'Google Play Games isn\'t available right now. Please try again.'),
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        settings: const RouteSettings(name: '/leaderboard'),
+        builder: (_) => const LeaderboardScreen(),
       ),
     );
   }
@@ -89,7 +90,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final shown = await ConsentService.instance.showPrivacyOptionsForm();
     if (shown || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      _snackbar('Privacy options aren\'t available right now. Please try again.'),
+      _snackbar(
+        'Privacy options aren\'t available right now. Please try again.',
+      ),
     );
   }
 
@@ -109,9 +112,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await economy.reset();
       if (mounted) {
         HapticService.mediumImpact();
-        ScaffoldMessenger.of(context).showSnackBar(
-          _snackbar('Progress reset · back to level 1'),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(_snackbar('Progress reset · back to level 1'));
         setState(() {});
       }
     }
@@ -130,66 +133,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String message,
     required String confirmLabel,
   }) async {
-    final result = await showDialog<bool>(
+    final result = await showAppDialog<bool>(
       context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.ink,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                message,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  height: 1.45,
-                  color: AppTheme.subtleText,
-                ),
-              ),
-              const SizedBox(height: 22),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppTheme.subtleText,
-                    ),
-                    child: const Text('Cancel',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.danger,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13)),
-                    ),
-                    child: Text(confirmLabel,
-                        style:
-                            const TextStyle(fontWeight: FontWeight.w700)),
-                  ),
-                ],
-              ),
-            ],
-          ),
+      builder: (context) => GameDialog(
+        picture: const ChunkyBadge(
+          icon: Icons.restart_alt_rounded,
+          colors: ChunkyColors.coral,
+        ),
+        title: title,
+        message: message,
+        primary: ChunkyTextButton(
+          label: confirmLabel,
+          colors: ChunkyColors.coral,
+          onWhite: true,
+          onTap: () => Navigator.pop(context, true),
+        ),
+        secondary: ChunkyTextButton(
+          label: 'Cancel',
+          colors: ChunkyColors.indigo,
+          height: 56,
+          fontSize: 17,
+          onWhite: true,
+          onTap: () => Navigator.pop(context, false),
         ),
       ),
     );
@@ -199,43 +164,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: gamePageColor,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 20, 8),
-              child: Row(
-                children: [
-                  CircleButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconSize: 18,
-                    tooltip: 'Back',
-                    onTap: () => Navigator.pop(context),
-                  ),
-                  const Expanded(
-                    child: Center(
-                      child: Text(
-                        'Settings',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const CoinChip(),
-                ],
-              )
-                  .animate()
-                  .fadeIn(duration: 300.ms)
-                  .slideY(begin: -0.3, end: 0, curve: Curves.easeOut),
-            ),
+            const GameHeader(title: 'Settings', trailing: CoinChip()),
             Expanded(
               child: _isLoading
                   ? const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                       children: [
@@ -243,6 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         _group([
                           _ToggleTile(
                             icon: Icons.volume_up_rounded,
+                            colors: ChunkyColors.teal,
                             title: 'Sound',
                             subtitle: 'Clicks, whooshes and chimes',
                             value: _soundEnabled,
@@ -251,17 +190,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _divider(),
                           _ToggleTile(
                             icon: Icons.vibration_rounded,
+                            colors: ChunkyColors.violet,
                             title: 'Haptics',
                             subtitle: 'Subtle vibration on actions',
                             value: _hapticsEnabled,
                             onChanged: _toggleHaptics,
                           ),
                         ], 0),
-                        const SizedBox(height: 26),
+                        const SizedBox(height: 18),
                         _sectionLabel('Help', 1),
                         _group([
                           _ActionTile(
-                            icon: Icons.school_outlined,
+                            icon: Icons.school_rounded,
+                            colors: ChunkyColors.gold,
                             title: 'How to play',
                             subtitle: 'Learn the rules in 30 seconds',
                             danger: false,
@@ -274,88 +215,125 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _divider(),
                           _ActionTile(
                             icon: Icons.leaderboard_rounded,
+                            colors: ChunkyColors.indigo,
                             title: 'Leaderboard',
                             subtitle: 'Google Play Games · Coins Earned',
                             danger: false,
                             onTap: _openLeaderboard,
                           ),
                         ], 1),
-                        const SizedBox(height: 26),
+                        const SizedBox(height: 18),
                         _sectionLabel('Earn Coins', 2),
                         EarnCoinsSection(
-                          onWatchAd: () async {
-                            AnalyticsService.logRewardedAdStarted(
-                                'earn_coins', null);
-                            AnalyticsService.logCrashlytics(
-                                'rewarded_ad_started placement=earn_coins');
-                            final earned = await AdmobService.instance
-                                .showRewarded(purpose: RewardPurpose.coins);
-                            if (!mounted) return;
-                            if (earned) {
-                              AnalyticsService.logRewardedAdCompleted(
-                                  'earn_coins', null);
-                              final economy = EconomyProvider.instance;
-                              await economy.init();
-                              await economy.addCoins(3);
-                              AnalyticsService.logCoinsEarned(
-                                  3, 'rewarded_ad', null);
-                              final coins =
-                                  await economy.getCoins().catchError((_) => 0);
-                              AnalyticsService.setCrashlyticsContext(
-                                  coins: coins);
-                              AnalyticsService.logCrashlytics(
-                                  'rewarded_ad_completed placement=earn_coins coins_earned=3');
-                              HapticService.success();
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.monetization_on_rounded,
-                                          size: 18, color: Color(0xFFFFB84D)),
-                                      SizedBox(width: 8),
-                                      Text('+3 Coins',
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w800)),
-                                    ],
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12)),
-                                ),
-                              );
-                              if (mounted) setState(() {});
-                            } else {
-                              AnalyticsService.logRewardedAdFailed(
-                                  'earn_coins', 'no_ad_available');
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: const Text(
-                                      'Ad isn\'t available right now. Please try again.'),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12)),
-                                ),
-                              );
-                            }
-                          },
-                        ).animate(delay: (60 * 2).ms).fadeIn(duration: 320.ms).slideY(
-                            begin: 0.04, end: 0, curve: Curves.easeOutCubic),
-                        const SizedBox(height: 26),
+                              key: _earnKey,
+                              onWatchAd: () async {
+                                AnalyticsService.logRewardedAdStarted(
+                                  'earn_coins',
+                                  null,
+                                );
+                                AnalyticsService.logCrashlytics(
+                                  'rewarded_ad_started placement=earn_coins',
+                                );
+                                final earned = await AdmobService.instance
+                                    .showRewarded(purpose: RewardPurpose.coins);
+                                if (!mounted) return;
+                                if (earned) {
+                                  AnalyticsService.logRewardedAdCompleted(
+                                    'earn_coins',
+                                    null,
+                                  );
+                                  final economy = EconomyProvider.instance;
+                                  await economy.init();
+                                  await economy.addCoins(3);
+                                  if (context.mounted) {
+                                    CoinFlight.fly(
+                                      context,
+                                      coins: 3,
+                                      from: CoinFlight.centerOf(
+                                        _earnKey.currentContext,
+                                      ),
+                                    );
+                                  }
+                                  AnalyticsService.logCoinsEarned(
+                                    3,
+                                    'rewarded_ad',
+                                    null,
+                                  );
+                                  final coins = await economy
+                                      .getCoins()
+                                      .catchError((_) => 0);
+                                  AnalyticsService.setCrashlyticsContext(
+                                    coins: coins,
+                                  );
+                                  AnalyticsService.logCrashlytics(
+                                    'rewarded_ad_completed placement=earn_coins coins_earned=3',
+                                  );
+                                  HapticService.success();
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Coin3D(size: 20),
+                                          SizedBox(width: 8),
+                                          Text(
+                                            '+3 Coins',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  );
+                                  if (mounted) setState(() {});
+                                } else {
+                                  AnalyticsService.logRewardedAdFailed(
+                                    'earn_coins',
+                                    'no_ad_available',
+                                  );
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: const Text(
+                                        'Ad isn\'t available right now. Please try again.',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                            )
+                            .animate(delay: (60 * 2).ms)
+                            .fadeIn(duration: 320.ms)
+                            .slideY(
+                              begin: 0.04,
+                              end: 0,
+                              curve: Curves.easeOutCubic,
+                            ),
+                        const SizedBox(height: 18),
                         _sectionLabel('Data', 3),
                         _group([
                           // Required by Google UMP where consent applies
                           // (EEA/UK/CH); hidden everywhere else.
                           ValueListenableBuilder<bool>(
                             valueListenable: ConsentService
-                                .instance.privacyOptionsRequiredListenable,
+                                .instance
+                                .privacyOptionsRequiredListenable,
                             builder: (context, required, _) => required
                                 ? Column(
                                     children: [
                                       _ActionTile(
                                         icon: Icons.privacy_tip_rounded,
+                                        colors: ChunkyColors.violet,
                                         title: 'Privacy & ad choices',
                                         subtitle: 'Review or change ad consent',
                                         danger: false,
@@ -368,17 +346,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           _ActionTile(
                             icon: Icons.restart_alt_rounded,
+                            colors: ChunkyColors.coral,
                             title: 'Reset progress',
                             subtitle: 'Back to level 1 · coins reset to 10',
                             danger: true,
                             onTap: _resetProgress,
                           ),
                         ], 3),
-                        const SizedBox(height: 26),
+                        const SizedBox(height: 18),
                         _sectionLabel('About', 4),
                         _group([
-                          const _InfoTile(
-                              label: 'Game', value: 'Arrow Escape'),
+                          const _InfoTile(label: 'Game', value: 'Arrow Escape'),
                           _divider(),
                           const _VersionTile(),
                         ], 4),
@@ -389,13 +367,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: AppTheme.subtleText
-                                  .withValues(alpha: 0.7),
+                              color: AppTheme.subtleText.withValues(alpha: 0.7),
                             ),
                           ),
-                        )
-                            .animate(delay: 250.ms)
-                            .fadeIn(duration: 400.ms),
+                        ).animate(delay: 250.ms).fadeIn(duration: 400.ms),
                       ],
                     ),
             ),
@@ -408,32 +383,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _sectionLabel(String text, int index) {
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 9),
-      child: Text(
-        text.toUpperCase(),
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 2,
-          color: AppTheme.subtleText,
-        ),
-      ),
-    )
+          padding: const EdgeInsets.only(left: 4, bottom: 9),
+          child: Text(
+            text.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 15,
+              fontFamily: AppTheme.displayFont,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0.6,
+              color: Color(0xFF4A56A8),
+            ),
+          ),
+        )
         .animate(delay: (60 * index).ms)
         .fadeIn(duration: 300.ms)
         .slideY(begin: 0.15, end: 0, curve: Curves.easeOut);
   }
 
   Widget _group(List<Widget> children, int index) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFFEAECF6)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
-    )
+    return ChunkyCard(child: Column(children: children))
         .animate(delay: (60 * index).ms)
         .fadeIn(duration: 320.ms)
         .slideY(begin: 0.04, end: 0, curve: Curves.easeOutCubic);
@@ -451,6 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class _ToggleTile extends StatelessWidget {
   final IconData icon;
+  final ChunkyColors colors;
   final String title;
   final String subtitle;
   final bool value;
@@ -458,6 +427,7 @@ class _ToggleTile extends StatelessWidget {
 
   const _ToggleTile({
     required this.icon,
+    required this.colors,
     required this.title,
     required this.subtitle,
     required this.value,
@@ -472,7 +442,7 @@ class _ToggleTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         child: Row(
           children: [
-            _iconBox(icon),
+            ChunkyIcon(icon: icon, colors: colors),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -481,8 +451,8 @@ class _ToggleTile extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
                       color: AppTheme.ink,
                     ),
                   ),
@@ -490,7 +460,7 @@ class _ToggleTile extends StatelessWidget {
                   Text(
                     subtitle,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w500,
                       color: AppTheme.subtleText,
                     ),
@@ -501,32 +471,24 @@ class _ToggleTile extends StatelessWidget {
             Switch(
               value: value,
               onChanged: onChanged,
-              activeThumbColor: AppTheme.accent,
-              activeTrackColor: AppTheme.accent.withValues(alpha: 0.28),
+              activeThumbColor: Colors.white,
+              activeTrackColor: const Color(0xFF17AE9B),
               inactiveThumbColor: Colors.white,
-              inactiveTrackColor: const Color(0xFFDDE0EE),
+              inactiveTrackColor: const Color(0xFFB4BCDD),
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
             ),
           ],
         ),
       ),
     );
   }
-
-  Widget _iconBox(IconData icon) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: AppTheme.chipFill,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Icon(icon, size: 20, color: AppTheme.ink),
-    );
-  }
 }
 
 class _ActionTile extends StatelessWidget {
   final IconData icon;
+  final ChunkyColors colors;
   final String title;
   final String subtitle;
   final bool danger;
@@ -534,6 +496,7 @@ class _ActionTile extends StatelessWidget {
 
   const _ActionTile({
     required this.icon,
+    required this.colors,
     required this.title,
     required this.subtitle,
     required this.danger,
@@ -549,17 +512,7 @@ class _ActionTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: danger
-                    ? AppTheme.danger.withValues(alpha: 0.09)
-                    : AppTheme.chipFill,
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Icon(icon, size: 20, color: color),
-            ),
+            ChunkyIcon(icon: icon, colors: colors),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -568,8 +521,8 @@ class _ActionTile extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
                       color: color,
                     ),
                   ),
@@ -577,7 +530,7 @@ class _ActionTile extends StatelessWidget {
                   Text(
                     subtitle,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w500,
                       color: AppTheme.subtleText,
                     ),
@@ -585,8 +538,11 @@ class _ActionTile extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                size: 22, color: AppTheme.dotLavender),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 22,
+              color: AppTheme.dotLavender,
+            ),
           ],
         ),
       ),
@@ -623,8 +579,10 @@ class _VersionTileState extends State<_VersionTile> {
   static Future<String> _fromPubspec() async {
     try {
       final text = await rootBundle.loadString('pubspec.yaml');
-      final match =
-          RegExp(r'^version:\s*([^\s#]+)', multiLine: true).firstMatch(text);
+      final match = RegExp(
+        r'^version:\s*([^\s#]+)',
+        multiLine: true,
+      ).firstMatch(text);
       return match?.group(1) ?? '';
     } catch (_) {
       return '';

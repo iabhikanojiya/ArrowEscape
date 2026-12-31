@@ -37,7 +37,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Reset progress?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+    await tester.tap(find.text('Reset'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('back to level 1'), findsOneWidget);

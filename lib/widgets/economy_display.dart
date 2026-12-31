@@ -159,7 +159,9 @@ class HeartsRow extends StatelessWidget {
           child: Icon(
             filled ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             size: size,
-            color: filled ? theme.colorScheme.error : theme.colorScheme.outline.withValues(alpha: 0.4),
+            color: filled
+                ? theme.colorScheme.error
+                : theme.colorScheme.outline.withValues(alpha: 0.4),
           ),
         );
       }),
