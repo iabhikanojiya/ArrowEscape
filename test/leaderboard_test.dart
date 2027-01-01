@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:arrow_escape/screens/leaderboard/leaderboard_screen.dart';
+import 'package:arrow_escape/services/leaderboard_rivals.dart';
 import 'package:arrow_escape/services/play_games_service.dart';
 import 'package:arrow_escape/services/economy/economy_service.dart';
 import 'package:flutter/material.dart';
@@ -118,6 +119,14 @@ void main() {
     expect(find.text('No scores yet'), findsOneWidget);
   });
 
+  testWidgets('debug builds open without Play Games', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LeaderboardScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Join the ranking'), findsNothing);
+    expect(find.text('You'), findsOneWidget);
+    expect(find.text('ARROWBOT'), findsWidgets);
+  });
+
   testWidgets('leaving while loading is safe', (tester) async {
     final slow = Completer<LeaderboardPage?>();
     await open(tester, load: (_) => slow.future);
@@ -169,5 +178,101 @@ void main() {
     expect(page.entries[0].photo, List.filled(90, 7));
     expect(page.entries[1].photo, isNull);
     expect(page.entries[2].photo, isNull);
+  });
+
+  group('rivals', () {
+    final now = DateTime(2027, 1, 1, 12);
+
+    test('fill a small board in score order, real players winning ties', () {
+      for (final range in LeaderboardRange.values) {
+        final bots = LeaderboardRivals.forRange(range, now);
+        expect(bots.map((b) => b.name).toSet(), hasLength(60));
+        expect(bots.every((b) => b.isBot), isTrue);
+        final tied = bots[20].score;
+        final me = LeaderboardEntry(
+            rank: 1, name: 'Me', score: tied, isMe: true);
+        final page = LeaderboardRivals.blend(
+            LeaderboardPage(entries: [me], me: me), range, now);
+        expect(page.entries, hasLength(61));
+        expect([for (final e in page.entries) e.rank],
+            [for (var i = 1; i <= 61; i++) i]);
+        for (var i = 1; i < 61; i++) {
+          expect(page.entries[i].score,
+              lessThanOrEqualTo(page.entries[i - 1].score));
+        }
+        expect(page.entries.firstWhere((e) => e.score == tied).isMe, isTrue);
+        expect(page.entries[page.me!.rank - 1].isMe, isTrue);
+      }
+    });
+
+    Map<String, int> scores(LeaderboardRange r, DateTime t) =>
+        {for (final e in LeaderboardRivals.forRange(r, t)) e.name: e.score};
+
+    test('climb through the day and the week, and never drop within it', () {
+      // Friday 1 January 2027; its week starts on Monday 28 December.
+      for (final (range, start, hours) in [
+        (LeaderboardRange.today, DateTime(2027), 24),
+        (LeaderboardRange.week, DateTime(2026, 12, 28), 24 * 7),
+      ]) {
+        final first = scores(range, start);
+        var before = first;
+        for (var h = 1; h < hours; h++) {
+          final after = scores(
+              range, DateTime(start.year, start.month, start.day, h));
+          expect(after.keys.toSet(), before.keys.toSet());
+          for (final name in after.keys) {
+            expect(after[name], greaterThanOrEqualTo(before[name]!));
+          }
+          before = after;
+        }
+        expect(before.values.reduce((a, b) => a + b),
+            greaterThan(first.values.reduce((a, b) => a + b) * 2));
+      }
+    });
+
+    test('change daily on all time but stay within reach for years', () {
+      for (var d = 0; d < 1500; d += 7) {
+        final today = scores(LeaderboardRange.allTime, DateTime(2027, 1, 1 + d));
+        final next = scores(LeaderboardRange.allTime, DateTime(2027, 1, 2 + d));
+        final moved = today.keys.where((n) => today[n] != next[n]).length;
+        expect(moved, greaterThan(30));
+        final sorted = today.values.toList()..sort();
+        expect(sorted.last, lessThan(3100));
+        expect(sorted.last, greaterThan(1700));
+        expect(sorted.first, lessThan(45));
+      }
+    });
+
+    test('bring a new line-up each day', () {
+      List<String> order(DateTime t) =>
+          scores(LeaderboardRange.today, t).keys.toList();
+      expect(order(now), order(now));
+      expect(order(DateTime(2027, 1, 1, 23)),
+          isNot(order(DateTime(2027, 1, 2, 23))));
+    });
+
+    test('rank a private profile, and leave a busy board alone', () {
+      const me = LeaderboardEntry(rank: -1, name: 'Me', score: 1, isMe: true);
+      final page = LeaderboardRivals.blend(
+          const LeaderboardPage(entries: [], me: me),
+          LeaderboardRange.allTime,
+          now);
+      expect(page.me!.rank, 61);
+      final busy = _page(25, me: 180);
+      expect(
+          LeaderboardRivals.blend(busy, LeaderboardRange.allTime, now),
+          same(busy));
+    });
+
+    testWidgets('are marked as bots', (tester) async {
+      await open(tester,
+          load: (range) async => LeaderboardRivals.blend(
+              const LeaderboardPage(entries: []), range, now));
+      await tester.pumpAndSettle();
+      expect(find.text('ARROWBOT'), findsAtLeastNWidgets(4));
+      expect(find.byIcon(Icons.smart_toy_rounded), findsAtLeastNWidgets(4));
+      expect(find.bySemanticsLabel(RegExp('computer rival')),
+          findsAtLeastNWidgets(4));
+    });
   });
 }

@@ -7,6 +7,7 @@ import 'package:games_services/games_services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'economy/economy_service.dart';
+import 'leaderboard_rivals.dart';
 
 /// Time span of a leaderboard.
 enum LeaderboardRange { today, week, allTime }
@@ -20,13 +21,26 @@ class LeaderboardEntry {
   final Uint8List? photo;
   final bool isMe;
 
+  /// A computer rival, not a person. Must be marked as such on screen.
+  final bool isBot;
+
   const LeaderboardEntry({
     required this.rank,
     required this.name,
     required this.score,
     this.photo,
     this.isMe = false,
+    this.isBot = false,
   });
+
+  LeaderboardEntry withRank(int rank) => LeaderboardEntry(
+        rank: rank,
+        name: name,
+        score: score,
+        photo: photo,
+        isMe: isMe,
+        isBot: isBot,
+      );
 }
 
 class LeaderboardPage {
@@ -130,7 +144,8 @@ class PlayGamesService {
     }
   }
 
-  /// Best 25 players and the player's own place. Null if it couldn't load.
+  /// Best 25 players and the player's own place, joined by computer rivals
+  /// while there are few real players. Null if it couldn't load.
   Future<LeaderboardPage?> loadLeaderboard(LeaderboardRange range) async {
     if (!_isSupported || !_isSignedIn) return null;
     final timeScope = switch (range) {
@@ -152,7 +167,11 @@ class PlayGamesService {
         _loadMyScore(timeScope),
       ).wait;
       if (scores == null) return null;
-      return leaderboardPageFrom(scores, mine);
+      return LeaderboardRivals.blend(
+        leaderboardPageFrom(scores, mine),
+        range,
+        DateTime.now(),
+      );
     } catch (e) {
       _log('loading scores failed: $e');
       return null;

@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../services/audio/audio_service.dart';
+import '../../services/economy/economy_service.dart';
 import '../../services/haptics/haptic_service.dart';
+import '../../services/leaderboard_rivals.dart';
 import '../../services/play_games_service.dart';
 import '../../widgets/app_motion.dart';
 import '../../widgets/chunky_button.dart';
@@ -69,8 +72,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     final games = PlayGamesService.instance;
     final signedIn = await (widget.signIn ?? games.signIn)();
     if (!mounted) return;
-    final page =
-        signedIn ? await (widget.load ?? games.loadLeaderboard)(range) : null;
+    final page = signedIn
+        ? await (widget.load ?? games.loadLeaderboard)(range)
+        : kDebugMode && widget.signIn == null
+        ? await _debugPage(range)
+        : null;
     if (!mounted) return;
     setState(() {
       _loading.remove(range);
@@ -78,6 +84,22 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       // A failed refresh keeps the list that is already showing.
       if (page != null) _pages[range] = page;
     });
+  }
+
+  /// Debug builds only: the board without Play Games, which emulators often
+  /// can't sign in to. Shows the rivals and the coins on this device.
+  Future<LeaderboardPage> _debugPage(LeaderboardRange range) async {
+    final me = LeaderboardEntry(
+      rank: 1,
+      name: 'You',
+      score: await EconomyProvider.instance.getCoins(),
+      isMe: true,
+    );
+    return LeaderboardRivals.blend(
+      LeaderboardPage(entries: [me], me: me),
+      range,
+      DateTime.now(),
+    );
   }
 
   void _tapSound() {
@@ -103,7 +125,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            const GameBackground(),
+            const GameBackground(glow: 0.3),
             SafeArea(
               child: Column(
                 children: [
@@ -117,16 +139,27 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     child: _RangeSwitch(selected: _range, onSelect: _select),
                   ),
                   Expanded(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      child: KeyedSubtree(
-                        key: ValueKey((_range, _phase)),
-                        child: _buildBody(page),
-                      ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 260),
+                          child: KeyedSubtree(
+                            key: ValueKey((_range, _phase)),
+                            child: _buildBody(page),
+                          ),
+                        ),
+                        // Floats over the list.
+                        if (page != null && page.entries.isNotEmpty)
+                          Positioned(
+                            left: 8,
+                            right: 8,
+                            bottom: 8,
+                            child: _PinnedPlayer(me: me),
+                          ),
+                      ],
                     ),
                   ),
-                  if (page != null && page.entries.isNotEmpty)
-                    _PinnedPlayer(me: me),
                 ],
               ),
             ),
@@ -189,7 +222,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           onRefresh: () => _load(_range),
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            // Room for the player's own bar at the end.
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
             itemCount: rest.length + 1,
             itemBuilder: (context, i) {
               if (i == 0) return _Podium(entries: entries.take(3).toList());
@@ -293,7 +327,7 @@ class _RangeSwitch extends StatelessWidget {
   }
 }
 
-/// Best three: second, first, third.
+/// Best three on one joined podium: second, first, third.
 class _Podium extends StatelessWidget {
   final List<LeaderboardEntry> entries;
 
@@ -301,25 +335,31 @@ class _Podium extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: SizedBox(
-          height: 262,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final place in const [1, 0, 2])
-                Expanded(
-                  child: _PodiumPlace(
-                    place: place,
-                    entry: place < entries.length ? entries[place] : null,
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Center(
+          child: SizedBox(
+            height: 312,
+            width: 460,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final place in const [1, 0, 2])
+                  Expanded(
+                    flex: place == 0 ? 11 : 10,
+                    child: _PodiumPlace(
+                      place: place,
+                      entry: place < entries.length ? entries[place] : null,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       );
 }
 
+/// Name and coins, a cup holding the player's picture, and the step it
+/// stands on.
 class _PodiumPlace extends StatelessWidget {
   /// 0 is the winner.
   final int place;
@@ -327,16 +367,11 @@ class _PodiumPlace extends StatelessWidget {
 
   const _PodiumPlace({required this.place, required this.entry});
 
-  static const _heights = [112.0, 84.0, 64.0];
+  static const _heights = [138.0, 102.0, 74.0];
   static const _colors = [
     ChunkyColors.gold,
-    ChunkyColors.violet,
+    ChunkyColors.coral,
     ChunkyColors.teal,
-  ];
-  static const _rings = [
-    Color(0xFFFFC93A),
-    Color(0xFFDCE3FF),
-    Color(0xFFF0A46B),
   ];
 
   @override
@@ -344,31 +379,14 @@ class _PodiumPlace extends StatelessWidget {
     final entry = this.entry;
     final still = MediaQuery.disableAnimationsOf(context);
     final colors = _colors[place];
-    final avatar = place == 0 ? 72.0 : 58.0;
+    final first = place == 0;
+    final rank = '${entry == null || entry.rank < 1 ? place + 1 : entry.rank}';
 
     Widget person = entry == null
         ? const SizedBox.shrink()
         : Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (place == 0)
-                AmbientLoop(
-                  period: const Duration(milliseconds: 2400),
-                  builder: (_, loop) => AnimatedBuilder(
-                    animation: loop,
-                    builder: (_, child) => Transform.translate(
-                      offset:
-                          Offset(0, math.sin(loop.value * math.pi * 2) * 2.5),
-                      child: child,
-                    ),
-                    child: const CustomPaint(
-                      size: Size(42, 28),
-                      painter: _CrownPainter(),
-                    ),
-                  ),
-                ),
-              _Avatar(entry: entry, size: avatar, ring: _rings[place]),
-              const SizedBox(height: 5),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
@@ -385,43 +403,70 @@ class _PodiumPlace extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 1),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _Coins(
+                  entry.score,
+                  color: first ? const Color(0xFFFFE27A) : Colors.white,
+                ),
+              ),
               const SizedBox(height: 5),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: _Cup(
+                  place: place,
+                  entry: entry,
+                  rank: rank,
+                  size: first ? 118 : 100,
+                ),
+              ),
             ],
           );
 
-    Widget block = Container(
+    const round = Radius.circular(20);
+    Widget step = Container(
       height: _heights[place],
-      margin: const EdgeInsets.fromLTRB(3, 0, 3, 6),
+      margin: const EdgeInsets.only(bottom: 7),
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [colors.top, colors.bottom],
+          // A light strip along the top reads as the step's upper face.
+          colors: [
+            Color.lerp(colors.top, Colors.white, 0.4)!,
+            Color.lerp(colors.top, Colors.white, 0.4)!,
+            colors.top,
+            colors.bottom,
+          ],
+          stops: [0, 9 / _heights[place], 9 / _heights[place], 1],
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white, width: 3),
-        boxShadow: [BoxShadow(color: colors.lip, offset: const Offset(0, 6))],
+        borderRadius: BorderRadius.only(
+          topLeft: place == 2 ? Radius.zero : round,
+          topRight: place == 1 ? Radius.zero : round,
+          bottomLeft: place == 1 ? round : Radius.zero,
+          bottomRight: place == 2 ? round : Radius.zero,
+        ),
+        boxShadow: [BoxShadow(color: colors.lip, offset: const Offset(0, 7))],
       ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                '${entry == null || entry.rank < 1 ? place + 1 : entry.rank}',
-                textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: place == 0 ? 44 : 32,
-                  height: 1.05,
-                  fontFamily: AppTheme.displayFont,
-                  fontWeight: FontWeight.w400,
-                  color: colors.onFace,
-                ),
-              ),
-              if (entry != null) _Coins(entry.score, color: colors.onFace),
-            ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 2),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            rank,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: first ? 76 : 54,
+              height: 1.05,
+              fontFamily: AppTheme.displayFont,
+              fontWeight: FontWeight.w400,
+              color: Colors.white.withValues(alpha: 0.9),
+              shadows: [
+                Shadow(color: colors.lip, offset: const Offset(0, 3)),
+              ],
+            ),
           ),
         ),
       ),
@@ -430,11 +475,11 @@ class _PodiumPlace extends StatelessWidget {
     if (!still) {
       // Third place rises first, the winner last.
       final delay = ((2 - place) * 140).ms;
-      block = block.animate(delay: delay).fadeIn(duration: 120.ms).slideY(
-            begin: 0.7,
+      step = step.animate(delay: delay).fadeIn(duration: 120.ms).slideY(
+            begin: 0.5,
             end: 0,
-            duration: 480.ms,
-            curve: Curves.easeOutBack,
+            duration: 420.ms,
+            curve: Curves.easeOutCubic,
           );
       person = person
           .animate(delay: delay + 220.ms)
@@ -452,53 +497,141 @@ class _PodiumPlace extends StatelessWidget {
       label: entry?.spoken,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
-        children: [person, block],
+        children: [person, step],
       ),
     );
   }
 }
 
-class _CrownPainter extends CustomPainter {
-  const _CrownPainter();
+/// Gold, silver or bronze cup with the player's picture on it and a medal
+/// showing the rank.
+class _Cup extends StatelessWidget {
+  final int place;
+  final LeaderboardEntry entry;
+  final String rank;
+  final double size;
+
+  const _Cup({
+    required this.place,
+    required this.entry,
+    required this.rank,
+    required this.size,
+  });
+
+  /// Light, middle and dark shade of each metal.
+  static const _metals = [
+    (Color(0xFFFFE680), Color(0xFFFFB92E), Color(0xFFB86A00)),
+    (Color(0xFFFFFFFF), Color(0xFFC3CDEB), Color(0xFF6C79AD)),
+    (Color(0xFFFFCFA6), Color(0xFFDE8A52), Color(0xFF8E4A22)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final metal = _metals[place];
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _CupPainter(metal),
+        child: Stack(
+          children: [
+            Positioned(
+              left: size * 0.29,
+              top: size * 0.13,
+              child: _Avatar(entry: entry, size: size * 0.42, ring: metal.$3),
+            ),
+            Positioned(
+              left: size * 0.02,
+              top: 0,
+              child: Container(
+                width: size * 0.27,
+                height: size * 0.27,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: metal.$2,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: [
+                    BoxShadow(color: metal.$3, offset: const Offset(0, 2)),
+                  ],
+                ),
+                child: FittedBox(
+                  child: Text(
+                    rank,
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(
+                      height: 1.1,
+                      fontFamily: AppTheme.displayFont,
+                      fontWeight: FontWeight.w400,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CupPainter extends CustomPainter {
+  final (Color, Color, Color) metal;
+
+  const _CupPainter(this.metal);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final crown = Path()
-      ..moveTo(w * 0.16, h * 0.86)
-      ..lineTo(w * 0.08, h * 0.30)
-      ..lineTo(w * 0.32, h * 0.54)
-      ..lineTo(w * 0.50, h * 0.12)
-      ..lineTo(w * 0.68, h * 0.54)
-      ..lineTo(w * 0.92, h * 0.30)
-      ..lineTo(w * 0.84, h * 0.86)
-      ..close();
-    final line = Paint()
+    final w = size.width;
+    final (light, mid, dark) = metal;
+    Rect rect(double l, double t, double r, double b) =>
+        Rect.fromLTRB(w * l, w * t, w * r, w * b);
+    Paint line(Color color, double width) => Paint()
+      ..color = color
       ..style = PaintingStyle.stroke
+      ..strokeWidth = w * width
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-        crown,
-        line
-          ..color = const Color(0xFFA85A00)
-          ..strokeWidth = 6);
-    canvas.drawPath(crown, Paint()..color = const Color(0xFFFFC93A));
-    canvas.drawPath(
-        crown,
-        line
-          ..color = const Color(0xFFFFC93A)
-          ..strokeWidth = 2);
-    for (final (x, color) in const [
-      (0.33, Color(0xFF17B892)),
-      (0.50, Color(0xFFF43F5E)),
-      (0.67, Color(0xFF17B892)),
+    final shade = Paint()
+      ..shader = LinearGradient(
+        colors: [mid, light, mid, Color.lerp(mid, dark, 0.35)!],
+        stops: const [0, 0.28, 0.62, 1],
+      ).createShader(rect(0.18, 0, 0.82, 1));
+
+    for (final handle in [
+      rect(0.06, 0.15, 0.36, 0.50),
+      rect(0.64, 0.15, 0.94, 0.50),
     ]) {
-      canvas.drawCircle(
-          Offset(w * x, h * 0.72), w * 0.055, Paint()..color = color);
+      canvas.drawOval(handle, line(dark, 0.10));
+      canvas.drawOval(handle, line(mid, 0.055));
     }
+
+    void solid(Path path) {
+      canvas.drawPath(path, line(dark, 0.045));
+      canvas.drawPath(path, shade);
+    }
+
+    Path box(Rect r, double radius) => Path()
+      ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(w * radius)));
+
+    solid(Path()
+      ..moveTo(w * 0.44, w * 0.66)
+      ..lineTo(w * 0.56, w * 0.66)
+      ..lineTo(w * 0.60, w * 0.88)
+      ..lineTo(w * 0.40, w * 0.88)
+      ..close());
+    solid(box(rect(0.28, 0.86, 0.72, 0.965), 0.035));
+    solid(Path()
+      ..moveTo(w * 0.20, w * 0.09)
+      ..lineTo(w * 0.80, w * 0.09)
+      ..cubicTo(w * 0.80, w * 0.48, w * 0.72, w * 0.70, w * 0.50, w * 0.72)
+      ..cubicTo(w * 0.28, w * 0.70, w * 0.20, w * 0.48, w * 0.20, w * 0.09)
+      ..close());
+    solid(box(rect(0.16, 0.035, 0.84, 0.125), 0.045));
   }
 
   @override
-  bool shouldRepaint(_CrownPainter old) => false;
+  bool shouldRepaint(_CupPainter old) => old.metal != metal;
 }
 
 /// Profile photo, or the first letter of the name on a colour.
@@ -507,10 +640,14 @@ class _Avatar extends StatelessWidget {
   final double size;
   final Color ring;
 
+  /// Puts the bot tag on the picture. Without it, show a [_BotTag] nearby.
+  final bool tagged;
+
   const _Avatar({
     required this.entry,
     required this.size,
     this.ring = Colors.white,
+    this.tagged = true,
   });
 
   static const _fills = [
@@ -538,7 +675,7 @@ class _Avatar extends StatelessWidget {
       ),
     );
     final photo = entry.photo;
-    return Container(
+    final avatar = Container(
       width: size,
       height: size,
       padding: EdgeInsets.all(size * 0.06),
@@ -547,7 +684,13 @@ class _Avatar extends StatelessWidget {
         child: ColoredBox(
           color: _fills[
               name.codeUnits.fold(0, (sum, c) => sum + c) % _fills.length],
-          child: photo == null
+          child: entry.isBot
+              ? Icon(
+                  Icons.smart_toy_rounded,
+                  size: size * 0.52,
+                  color: Colors.white,
+                )
+              : photo == null
               ? letter
               : Image.memory(
                   photo,
@@ -558,7 +701,44 @@ class _Avatar extends StatelessWidget {
         ),
       ),
     );
+    if (!entry.isBot || !tagged) return avatar;
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.bottomCenter,
+      children: [
+        avatar,
+        const Positioned(
+          bottom: -3,
+          child: _BotTag(),
+        ),
+      ],
+    );
   }
+}
+
+/// Marks a computer rival, so nobody takes it for a person.
+class _BotTag extends StatelessWidget {
+  const _BotTag();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: _navy,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: Colors.white, width: 1.5),
+        ),
+        child: const Text(
+          'ARROWBOT',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontSize: 9.5,
+            height: 1.1,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      );
 }
 
 class _Coins extends StatelessWidget {
@@ -591,7 +771,10 @@ class _Coins extends StatelessWidget {
 class _EntryRow extends StatelessWidget {
   final LeaderboardEntry entry;
 
-  const _EntryRow({required this.entry});
+  /// Space below the card.
+  final double gap;
+
+  const _EntryRow({required this.entry, this.gap = 12});
 
   @override
   Widget build(BuildContext context) {
@@ -602,8 +785,8 @@ class _EntryRow extends StatelessWidget {
       label: entry.spoken,
       child: Container(
         height: 60,
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.fromLTRB(8, 0, 14, 0),
+        margin: EdgeInsets.only(bottom: gap),
+        padding: const EdgeInsets.fromLTRB(12, 0, 18, 0),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -612,7 +795,7 @@ class _EntryRow extends StatelessWidget {
                 ? const [Color(0xFFFFE680), Color(0xFFFFC93A)]
                 : const [Colors.white, Color(0xFFEFF2FF)],
           ),
-          borderRadius: BorderRadius.circular(19),
+          borderRadius: BorderRadius.circular(28),
           boxShadow: [
             BoxShadow(
               color: me ? const Color(0xFFC26F00) : const Color(0xFFAAB6F0),
@@ -622,8 +805,15 @@ class _EntryRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            SizedBox(
-              width: 46,
+            Container(
+              width: 48,
+              height: 28,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: me ? const Color(0xFFC26F00) : const Color(0xFF7F90FF),
+                borderRadius: BorderRadius.circular(14),
+              ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
@@ -631,28 +821,40 @@ class _EntryRow extends StatelessWidget {
                   entry.rank < 1 ? '–' : _grouped(entry.rank),
                   textScaler: TextScaler.noScaling,
                   style: const TextStyle(
-                    fontSize: 19,
+                    fontSize: 18,
+                    height: 1.1,
                     fontFamily: AppTheme.displayFont,
                     fontWeight: FontWeight.w400,
-                    color: AppTheme.ink,
+                    color: Colors.white,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
-            _Avatar(entry: entry, size: 42),
+            const SizedBox(width: 10),
+            _Avatar(entry: entry, size: 42, tagged: false),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                me ? 'You' : entry.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textScaler: TextScaler.noScaling,
-                style: const TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.ink,
-                ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    me ? 'You' : entry.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: TextScaler.noScaling,
+                    style: const TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                  if (entry.isBot)
+                    const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _BotTag(),
+                    ),
+                ],
               ),
             ),
             const SizedBox(width: 8),
@@ -680,24 +882,22 @@ class _PinnedPlayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final me = this.me;
     final child = Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
       decoration: BoxDecoration(
-        color: _navy.withValues(alpha: 0.55),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        color: _navy,
+        borderRadius: BorderRadius.circular(34),
       ),
       child: me != null
-          ? _EntryRow(entry: me)
+          ? _EntryRow(entry: me, gap: 5)
           : const Padding(
-              padding: EdgeInsets.only(bottom: 12),
-              child: Center(
-                child: Text(
-                  'You\'re not ranked here yet. Earn coins to join!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Text(
+                'You\'re not ranked here yet. Earn coins to join!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
                 ),
               ),
             ),
@@ -807,5 +1007,6 @@ class _Notice extends StatelessWidget {
 
 extension on LeaderboardEntry {
   String get spoken => '${rank < 1 ? 'Not ranked' : 'Rank $rank'}, '
-      '${isMe ? 'you' : name}, $score coins';
+      '${isMe ? 'you' : name}${isBot ? ', computer rival' : ''}, '
+      '$score coins';
 }

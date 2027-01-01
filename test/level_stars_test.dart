@@ -30,6 +30,14 @@ Future<void> _openList(WidgetTester tester, {Size size = const Size(390, 800)}) 
 LevelTile _tile(WidgetTester tester, int id) =>
     tester.widget<LevelTile>(find.byKey(ValueKey(id)));
 
+List<bool> _earned(WidgetTester tester, int id) => tester
+    .widgetList<GameStar>(find.descendant(
+      of: find.byKey(ValueKey(id)),
+      matching: find.byType(GameStar),
+    ))
+    .map((star) => star.earned)
+    .toList();
+
 void main() {
   setUp(() {
     AchievementService.setInstance(null);
@@ -82,7 +90,12 @@ void main() {
       expect(_tile(tester, 85).state, LevelTileState.current);
       expect(_tile(tester, 84).state, LevelTileState.completed);
       expect(_tile(tester, 86).state, LevelTileState.locked);
-      expect(find.byType(GameStar), findsNothing);
+      // Best result on completed tiles; 81 was won before stars were saved.
+      expect(_earned(tester, 84), [true, true, false]);
+      expect(_earned(tester, 82), [true, false, false]);
+      expect(_earned(tester, 81), [true, true, true]);
+      expect(_earned(tester, 85), [false, false, false]);
+      expect(_earned(tester, 86), [false, false, false]);
       // 81-85 share a row on phones, and stay big enough to tap.
       if (size.width < 620) {
         expect(tester.getRect(find.byKey(const ValueKey(81))).center.dy,

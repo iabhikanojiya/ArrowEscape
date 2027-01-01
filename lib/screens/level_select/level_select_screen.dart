@@ -1,20 +1,16 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/route_observer.dart';
 import '../../core/theme/app_theme.dart';
-import '../../services/achievements/achievement_service.dart';
 import '../../services/haptics/haptic_service.dart';
 import '../../services/storage/storage_service.dart';
 import '../../widgets/app_motion.dart';
 import '../../widgets/banner_ad_widget.dart';
 import '../../widgets/game_ui.dart';
-import '../../widgets/coin_flight.dart';
 import '../../widgets/economy_chips.dart';
-import 'achievements_view.dart';
 import 'level_tile.dart';
 
 class _Band {
@@ -50,10 +46,7 @@ const List<_Band> _bands = [
 ];
 
 class LevelSelectScreen extends StatefulWidget {
-  /// Opens on the Achievements tab instead of the levels.
-  final bool showAchievements;
-
-  const LevelSelectScreen({super.key, this.showAchievements = false});
+  const LevelSelectScreen({super.key});
 
   @override
   State<LevelSelectScreen> createState() => _LevelSelectScreenState();
@@ -62,16 +55,13 @@ class LevelSelectScreen extends StatefulWidget {
 class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
   int _unlockedLevel = 1;
   Set<int> _completedLevels = {};
+  Map<int, int> _stars = {};
 
   /// Completed levels per band, keyed by the band's first level.
   Map<int, int> _doneInBand = {};
   ScrollController? _scroll;
   Size _listSize = Size.zero;
   bool _isLoading = true;
-  late int _tab = widget.showAchievements ? 1 : 0;
-  late bool _achievementsVisited = widget.showAchievements;
-  List<AchievementStatus> _achievements = const [];
-  final Set<String> _claiming = {};
 
   @override
   void initState() {
@@ -102,7 +92,7 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
     await storage.init();
     final unlocked = await storage.getUnlockedLevel();
     final completed = await storage.getCompletedLevels();
-    final achievements = await _loadAchievements();
+    final stars = await storage.getLevelStars();
     if (mounted) {
       final movedOn = unlocked != _unlockedLevel;
       setState(() {
@@ -114,57 +104,11 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
         };
         _unlockedLevel = unlocked;
         _completedLevels = completed;
-        _achievements = achievements;
+        _stars = stars;
         _isLoading = false;
       });
       if (movedOn) _showCurrentLevel();
     }
-  }
-
-  Future<List<AchievementStatus>> _loadAchievements() async {
-    try {
-      return await AchievementService.instance.load();
-    } catch (e) {
-      debugPrint('[Achievements] load failed: $e');
-      return _achievements;
-    }
-  }
-
-  void _selectTab(int tab) {
-    if (tab == _tab) return;
-    HapticService.selectionClick();
-    setState(() {
-      _tab = tab;
-      if (tab == 1) _achievementsVisited = true;
-    });
-  }
-
-  Future<void> _claim(AchievementStatus achievement, Offset? from) async {
-    final id = achievement.def.id;
-    if (_claiming.contains(id)) return;
-    setState(() => _claiming.add(id));
-    int? awarded;
-    try {
-      awarded = await AchievementService.instance.claim(id);
-      if (awarded != null && mounted) {
-        CoinFlight.fly(context, coins: awarded, from: from);
-      }
-    } catch (e) {
-      debugPrint('[Achievements] claim failed: $e');
-    }
-    final achievements = await _loadAchievements();
-    if (!mounted) return;
-    setState(() {
-      _claiming.remove(id);
-      _achievements = achievements;
-    });
-    if (awarded == null) return;
-    HapticService.success();
-    AchievementToast.show(
-      context,
-      title: achievement.def.title,
-      coins: awarded,
-    );
   }
 
   void _openLevel(int levelId) {
@@ -179,38 +123,13 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
       body: SafeArea(
         child: Column(
           children: [
-            GameHeader(
-              title: _tab == 0 ? 'Levels' : 'Achievements',
-              trailing: const CoinChip(),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-              child: _TabSwitch(
-                selected: _tab,
-                claimableCount: _achievements
-                    .where((a) => a.state == AchievementState.claimable)
-                    .length,
-                onSelect: _selectTab,
-              ),
-            ),
+            const GameHeader(title: 'Levels', trailing: CoinChip()),
             Expanded(
               child: _isLoading
                   ? const Center(
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : SmoothTabs(
-                      index: _tab,
-                      children: [
-                        _buildLevelsTab(),
-                        _achievementsVisited
-                            ? AchievementsView(
-                                achievements: _achievements,
-                                claimingIds: _claiming,
-                                onClaim: _claim,
-                              )
-                            : const SizedBox.shrink(),
-                      ],
-                    ),
+                  : _buildLevels(),
             ),
             const BannerAdWidget(),
           ],
@@ -221,7 +140,7 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
 
   static const _sidePadding = 20.0;
   static const _gapX = 10.0;
-  static const _gapY = 12.0;
+  static const _gapY = 8.0;
   static const _headerHeight = 62.0;
 
   static int _columnsFor(double width) => width >= 620 ? 7 : 5;
@@ -264,7 +183,7 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
     }
   }
 
-  Widget _buildLevelsTab() {
+  Widget _buildLevels() {
     return LayoutBuilder(
       builder: (context, constraints) {
         _listSize = constraints.biggest;
@@ -369,175 +288,10 @@ class _LevelSelectScreenState extends State<LevelSelectScreen> with RouteAware {
       key: ValueKey(levelId),
       levelId: levelId,
       state: state,
+      // Levels won before stars were saved count as full marks.
+      stars: completed ? _stars[levelId] ?? StorageService.legacyStars : 0,
       width: width,
       onTap: unlocked ? () => _openLevel(levelId) : null,
-    );
-  }
-}
-
-class _TabSwitch extends StatelessWidget {
-  final int selected;
-  final int claimableCount;
-  final ValueChanged<int> onSelect;
-
-  const _TabSwitch({
-    required this.selected,
-    required this.claimableCount,
-    required this.onSelect,
-  });
-
-  static const _duration = Duration(milliseconds: 280);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 54,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [
-          BoxShadow(color: Color(0xFFBFC8F2), offset: Offset(0, 4)),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Sliding indicator behind the labels.
-          AnimatedAlign(
-            duration: _duration,
-            curve: Curves.easeOutBack,
-            alignment: selected == 0
-                ? Alignment.centerLeft
-                : Alignment.centerRight,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              heightFactor: 1,
-              child: AnimatedContainer(
-                duration: _duration,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: selected == 0
-                        ? const [Color(0xFF6A7CF7), AppTheme.accent]
-                        : const [Color(0xFF7B5CF0), Color(0xFF5B6FF5)],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0xFF2F3DAE), offset: Offset(0, 3)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: Row(
-              children: [
-                _segment(context, 0, 'LEVELS', Icons.grid_view_rounded),
-                _segment(
-                  context,
-                  1,
-                  'ACHIEVEMENTS',
-                  Icons.emoji_events_rounded,
-                  badge: claimableCount,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _segment(
-    BuildContext context,
-    int index,
-    String label,
-    IconData icon, {
-    int badge = 0,
-  }) {
-    final active = index == selected;
-    final color = active ? Colors.white : AppTheme.subtleText;
-    Widget? badgeWidget;
-    if (badge > 0) {
-      badgeWidget = Container(
-        constraints: const BoxConstraints(minWidth: 20),
-        height: 20,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        decoration: BoxDecoration(
-          color: AppTheme.coinGold,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white, width: 1.5),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          '$badge',
-          style: const TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
-          ),
-        ),
-      );
-      // Pulses while rewards are waiting on the other tab.
-      if (!active && !MediaQuery.disableAnimationsOf(context)) {
-        badgeWidget = badgeWidget
-            .animate(onPlay: (c) => c.repeat(reverse: true))
-            .scaleXY(
-              begin: 1,
-              end: 1.18,
-              duration: 650.ms,
-              curve: Curves.easeInOut,
-            );
-      }
-    }
-
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: active,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onSelect(index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedScale(
-                  scale: active ? 1.12 : 1,
-                  duration: _duration,
-                  curve: Curves.easeOutBack,
-                  child: Icon(icon, size: 18, color: color),
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: AnimatedDefaultTextStyle(
-                      duration: _duration,
-                      style: TextStyle(
-                        fontFamily: Theme.of(
-                          context,
-                        ).textTheme.bodyMedium?.fontFamily,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.1,
-                        color: color,
-                      ),
-                      child: Text(label, maxLines: 1),
-                    ),
-                  ),
-                ),
-                if (badgeWidget != null) ...[
-                  const SizedBox(width: 6),
-                  badgeWidget,
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

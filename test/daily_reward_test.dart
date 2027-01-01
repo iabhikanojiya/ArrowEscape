@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:arrow_escape/screens/home/daily_reward_dialog.dart';
 import 'package:arrow_escape/screens/home/home_screen.dart';
-import 'package:arrow_escape/screens/level_select/achievements_view.dart';
+import 'package:arrow_escape/screens/achievements/achievements_screen.dart';
 import 'package:arrow_escape/screens/level_select/level_select_screen.dart';
 import 'package:arrow_escape/services/achievements/achievement_service.dart';
 import 'package:arrow_escape/services/daily_reward_service.dart';
@@ -82,7 +82,9 @@ void main() {
       home: const HomeScreen(),
       onGenerateRoute: (s) => MaterialPageRoute<void>(
         builder: (_) => s.name == '/level_select'
-            ? LevelSelectScreen(showAchievements: s.arguments != null)
+            ? const LevelSelectScreen()
+            : s.name == '/achievements'
+            ? const AchievementsScreen()
             : Scaffold(body: Text('at ${s.name} ${s.arguments}')),
       ),
     ));
@@ -113,7 +115,7 @@ void main() {
       (find.text('How to Play'), find.text('at /how_to_play null')),
       (find.byTooltip('Settings'), find.text('at /settings null')),
       (find.text('Levels'), find.text('Basic Shapes')),
-      (find.text('Achievements'), find.byType(AchievementsView)),
+      (find.text('Achievements'), find.byType(AchievementsScreen)),
     ]) {
       await tester.tap(button);
       await tester.pumpAndSettle();
@@ -121,6 +123,23 @@ void main() {
       navigator.pop();
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('home shows how many achievements can be claimed',
+      (tester) async {
+    await home(tester);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Achievements'), findsOneWidget);
+
+    final storage = createStorageService();
+    await storage.init();
+    await storage.addCompletedLevel(1);
+    AchievementService.setInstance(null);
+    await tester.pumpWidget(const SizedBox());
+    await home(tester);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Achievements, 1 ready to claim'),
+        findsOneWidget);
   });
 
   for (final size in const [Size(320, 568), Size(360, 640), Size(800, 1280)]) {

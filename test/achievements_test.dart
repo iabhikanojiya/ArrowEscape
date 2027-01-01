@@ -10,8 +10,8 @@ import 'package:arrow_escape/models/arrow.dart';
 import 'package:arrow_escape/models/level.dart';
 import 'package:arrow_escape/models/puzzle_path.dart';
 import 'package:arrow_escape/screens/game/game_screen.dart';
-import 'package:arrow_escape/screens/level_select/achievements_view.dart';
-import 'package:arrow_escape/screens/level_select/level_select_screen.dart';
+import 'package:arrow_escape/screens/achievements/achievements_screen.dart';
+import 'package:arrow_escape/screens/achievements/achievements_view.dart';
 import 'package:arrow_escape/services/achievements/achievement_service.dart';
 import 'package:arrow_escape/services/admob_service.dart';
 import 'package:arrow_escape/services/economy/economy_service.dart';
@@ -34,13 +34,13 @@ AchievementState _stateOf(List<AchievementStatus> all, String id) =>
 
 Future<int> _coins() => EconomyProvider.instance.getCoins();
 
-/// Level screen with looping reward animations off, so pumpAndSettle settles.
-Widget _levelScreen() => MaterialApp(
+/// Achievements with looping reward animations off, so pumpAndSettle settles.
+Widget _achievementsScreen() => MaterialApp(
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(disableAnimations: true),
     child: child!,
   ),
-  home: const LevelSelectScreen(),
+  home: const AchievementsScreen(),
 );
 
 void main() {
@@ -337,22 +337,16 @@ void main() {
     });
   });
 
-  group('Level screen', () {
-    testWidgets('Levels tab is default; Achievements tab claims once', (
+  group('Achievements screen', () {
+    testWidgets('shows rewards and claims each once', (
       tester,
     ) async {
       await _complete([1]);
-      await tester.pumpWidget(_levelScreen());
+      await tester.pumpWidget(_achievementsScreen());
       await tester.pumpAndSettle();
 
-      expect(find.text('LEVELS'), findsOneWidget);
-      expect(find.text('ACHIEVEMENTS'), findsOneWidget);
-      expect(find.text('Basic Shapes'), findsOneWidget);
-      expect(find.text('First Step'), findsNothing);
-
-      await tester.tap(find.text('ACHIEVEMENTS'));
-      await tester.pumpAndSettle();
-
+      expect(find.text('Achievements'), findsOneWidget);
+      expect(find.text('LEVELS'), findsNothing);
       expect(find.text('First Step'), findsOneWidget);
       expect(find.text('CLAIM REWARD!'), findsOneWidget);
       expect(find.text('20 coins ready to claim'), findsOneWidget);
@@ -380,10 +374,8 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('CLAIMED'), findsOneWidget);
-
-      await tester.tap(find.text('LEVELS'));
-      await tester.pumpAndSettle();
-      expect(find.text('Basic Shapes'), findsOneWidget);
+      // Flush entrance delays of cards built while scrolling.
+      await tester.pump(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
     });
 
@@ -394,9 +386,7 @@ void main() {
       await _complete([for (var l = 1; l <= 24; l++) l]);
       await AchievementService.instance.claim(_categoryId(1));
 
-      await tester.pumpWidget(_levelScreen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ACHIEVEMENTS'));
+      await tester.pumpWidget(_achievementsScreen());
       await tester.pumpAndSettle();
 
       double y(String text) => tester.getTopLeft(find.text(text)).dy;
@@ -434,15 +424,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Achievements tab fits a small phone', (tester) async {
+    testWidgets('fits a small phone', (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await _complete([for (var l = 1; l <= 20; l++) l]);
 
-      await tester.pumpWidget(_levelScreen());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ACHIEVEMENTS'));
+      await tester.pumpWidget(_achievementsScreen());
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('CLAIM REWARD!'), findsWidgets);

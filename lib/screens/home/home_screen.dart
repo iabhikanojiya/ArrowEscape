@@ -8,6 +8,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/route_observer.dart';
 import '../../core/theme/app_theme.dart';
 import '../../repositories/generated_level_repository.dart';
+import '../../services/achievements/achievement_service.dart';
 import '../../services/audio/audio_service.dart';
 import '../../services/daily_reward_service.dart';
 import '../../services/haptics/haptic_service.dart';
@@ -36,6 +37,9 @@ class _HomeScreenState extends State<HomeScreen>
   bool _isLoading = true;
   DailyRewardStatus? _daily;
   bool _dailyOpen = false;
+
+  /// Achievement rewards waiting to be claimed.
+  int _claimable = 0;
   final GeneratedLevelRepository _repository = GeneratedLevelRepository();
 
   @override
@@ -44,6 +48,7 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _loadProgress();
     _loadDailyReward();
+    _loadClaimable();
   }
 
   @override
@@ -64,6 +69,19 @@ class _HomeScreenState extends State<HomeScreen>
   void didPopNext() {
     _loadProgress();
     _loadDailyReward();
+    _loadClaimable();
+  }
+
+  Future<void> _loadClaimable() async {
+    try {
+      final all = await AchievementService.instance.load();
+      final count = all
+          .where((a) => a.state == AchievementState.claimable)
+          .length;
+      if (mounted) setState(() => _claimable = count);
+    } catch (e) {
+      debugPrint('[Achievements] load failed: $e');
+    }
   }
 
   Future<void> _loadProgress() async {
@@ -113,11 +131,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _navigateToAchievements() {
     HapticService.lightImpact();
     AudioService.instance.play(GameSound.button);
-    Navigator.pushNamed(
-      context,
-      '/level_select',
-      arguments: {'achievements': true},
-    );
+    Navigator.pushNamed(context, '/achievements');
   }
 
   void _navigateToHowToPlay() {
@@ -282,12 +296,30 @@ class _HomeScreenState extends State<HomeScreen>
                 Expanded(
                   child: _enter(
                     3 + i,
-                    _HomeTile(
-                      size: Size(double.infinity, compact ? 76 : 92),
-                      colors: tile.$1,
-                      icon: tile.$2,
-                      label: tile.$3,
-                      onTap: tile.$4,
+                    _Badged(
+                      badge: tile.$3 == 'Achievements' && _claimable > 0
+                          ? Text(
+                              '$_claimable',
+                              textScaler: TextScaler.noScaling,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                height: 1.1,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.ink,
+                              ),
+                            )
+                          : null,
+                      child: _HomeTile(
+                        size: Size(double.infinity, compact ? 76 : 92),
+                        colors: tile.$1,
+                        icon: tile.$2,
+                        label: tile.$3,
+                        semanticLabel:
+                            tile.$3 == 'Achievements' && _claimable > 0
+                            ? 'Achievements, $_claimable ready to claim'
+                            : null,
+                        onTap: tile.$4,
+                      ),
                     ),
                   ),
                 ),
@@ -325,33 +357,15 @@ class _HomeScreenState extends State<HomeScreen>
             child: child,
           );
         },
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            tile,
-            if (ready)
-              Positioned(
-                top: -5,
-                right: -5,
-                child: IgnorePointer(
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppTheme.coinGold,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2.5),
-                    ),
-                    child: const Icon(
-                      Icons.priority_high_rounded,
-                      size: 12,
-                      color: AppTheme.ink,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        child: _Badged(
+          badge: ready
+              ? const Icon(
+                  Icons.priority_high_rounded,
+                  size: 12,
+                  color: AppTheme.ink,
+                )
+              : null,
+          child: tile,
         ),
       ),
     );
@@ -481,6 +495,42 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
   }
+}
+
+/// Gold dot on a tile's corner while something is waiting there.
+class _Badged extends StatelessWidget {
+  final Widget? badge;
+  final Widget child;
+
+  const _Badged({required this.badge, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      child,
+      if (badge != null)
+        Positioned(
+          top: -5,
+          right: -5,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 22),
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.coinGold,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: Colors.white, width: 2.5),
+                ),
+                child: Center(widthFactor: 1, child: badge),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 }
 
 class _HomeTile extends StatelessWidget {

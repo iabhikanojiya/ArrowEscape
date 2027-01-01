@@ -48,3 +48,48 @@ class UpdateReadyDialog extends StatelessWidget {
     );
   }
 }
+
+/// Shown when Google Play has a newer version.
+class UpdateAvailableDialog extends StatelessWidget {
+  final VoidCallback onUpdate;
+  final VoidCallback onLater;
+
+  const UpdateAvailableDialog({
+    super.key,
+    required this.onUpdate,
+    required this.onLater,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GameDialog(
+      picture: const ChunkyBadge(
+        icon: Icons.rocket_launch_rounded,
+        colors: ChunkyColors.violet,
+      ),
+      title: 'New Update!',
+      message:
+          'A new version of Arrow Escape is here. Update now for the '
+          'latest features and fixes. Your progress is kept.',
+      primary: ChunkyTextButton(
+        label: 'UPDATE',
+        onWhite: true,
+        onTap: () {
+          Navigator.pop(context);
+          onUpdate();
+        },
+      ),
+      secondary: ChunkyTextButton(
+        label: 'LATER',
+        colors: ChunkyColors.indigo,
+        height: 56,
+        fontSize: 17,
+        onWhite: true,
+        onTap: () {
+          Navigator.pop(context);
+          onLater();
+        },
+      ),
+    );
+  }
+}

@@ -118,62 +118,6 @@ class _CurvedState extends State<_Curved> {
   Widget build(BuildContext context) => widget.builder(_animation);
 }
 
-/// Tabs that keep their state; the newly chosen one fades and glides in from
-/// its side. Hidden tabs stop animating.
-class SmoothTabs extends StatefulWidget {
-  final int index;
-  final List<Widget> children;
-
-  const SmoothTabs({super.key, required this.index, required this.children});
-
-  @override
-  State<SmoothTabs> createState() => _SmoothTabsState();
-}
-
-class _SmoothTabsState extends State<SmoothTabs>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _enter = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 280),
-    value: 1,
-  );
-  late final Animation<double> _curve = _enter.drive(
-    CurveTween(curve: Curves.easeOutCubic),
-  );
-  double _side = 1;
-
-  @override
-  void didUpdateWidget(SmoothTabs old) {
-    super.didUpdateWidget(old);
-    if (old.index == widget.index) return;
-    _side = widget.index > old.index ? 1 : -1;
-    if (!MediaQuery.disableAnimationsOf(context)) _enter.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _enter.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _curve,
-    child: SlideTransition(
-      position: _curve.drive(
-        Tween(begin: Offset(0.08 * _side, 0), end: Offset.zero),
-      ),
-      child: IndexedStack(
-        index: widget.index,
-        children: [
-          for (final (i, child) in widget.children.indexed)
-            TickerMode(enabled: i == widget.index, child: child),
-        ],
-      ),
-    ),
-  );
-}
-
 /// Pages fade in while gliding up a little; the page below settles back.
 class SmoothPageTransitionsBuilder extends PageTransitionsBuilder {
   const SmoothPageTransitionsBuilder();

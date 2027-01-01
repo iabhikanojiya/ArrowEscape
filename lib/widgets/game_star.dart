@@ -19,8 +19,14 @@ Offset _corner(int i, double radius, double inner) {
 }
 
 /// Paints a solid gold star with bevelled faces around the origin, or the
-/// empty slot it belongs in. [size] is its full width.
-void paintStar3D(Canvas canvas, double size, {required bool earned}) {
+/// empty slot it belongs in. [size] is its full width. [onLight] gives the slot
+/// soft colours for pale surfaces.
+void paintStar3D(
+  Canvas canvas,
+  double size, {
+  required bool earned,
+  bool onLight = false,
+}) {
   final r = size * 0.42;
   final outline = Paint()
     ..style = PaintingStyle.stroke
@@ -40,8 +46,8 @@ void paintStar3D(Canvas canvas, double size, {required bool earned}) {
   }
 
   if (!earned) {
-    solid(0, r * 0.42, const Color(0xFF3A3FA8));
-    solid(r * 0.06, r * 0.18, const Color(0xFF2B2F8A));
+    solid(0, r * 0.42, Color(onLight ? 0xFF93A6DE : 0xFF3A3FA8));
+    solid(r * 0.06, r * 0.18, Color(onLight ? 0xFFAFBFEC : 0xFF2B2F8A));
     return;
   }
   solid(r * 0.16, r * 0.42, const Color(0xFFA85A00));
@@ -64,25 +70,35 @@ void paintStar3D(Canvas canvas, double size, {required bool earned}) {
 class GameStar extends StatelessWidget {
   final double size;
   final bool earned;
+  final bool onLight;
 
-  const GameStar({super.key, required this.size, required this.earned});
+  const GameStar({
+    super.key,
+    required this.size,
+    required this.earned,
+    this.onLight = false,
+  });
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(size: Size.square(size), painter: _StarPainter(earned));
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _StarPainter(earned, onLight),
+  );
 }
 
 class _StarPainter extends CustomPainter {
   final bool earned;
+  final bool onLight;
 
-  const _StarPainter(this.earned);
+  const _StarPainter(this.earned, this.onLight);
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.translate(size.width / 2, size.height * 0.52);
-    paintStar3D(canvas, size.width, earned: earned);
+    paintStar3D(canvas, size.width, earned: earned, onLight: onLight);
   }
 
   @override
-  bool shouldRepaint(_StarPainter old) => old.earned != earned;
+  bool shouldRepaint(_StarPainter old) => 
+      old.earned != earned || old.onLight != onLight;
 }

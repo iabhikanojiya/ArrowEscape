@@ -4,16 +4,21 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../core/theme/app_theme.dart';
 import '../../game/levels/level_world.dart';
 import '../../widgets/app_motion.dart';
+import '../../widgets/game_star.dart';
 
 enum LevelTileState { completed, current, open, locked }
 
-/// Chunky, raised level button.
+/// Chunky, raised level button with a tray of stars under it.
 class LevelTile extends StatelessWidget {
-  /// Tile height as a share of its width.
-  static const double aspect = 1.0;
+  /// Tile height as a share of its width, including the star tray below
+  /// the card.
+  static const double aspect = 1.28;
 
   final int levelId;
   final LevelTileState state;
+
+  /// Best result, 1-3. Tiles that are not completed show empty stars.
+  final int stars;
 
   final double width;
   final VoidCallback? onTap;
@@ -22,6 +27,7 @@ class LevelTile extends StatelessWidget {
     super.key,
     required this.levelId,
     required this.state,
+    this.stars = 0,
     required this.width,
     required this.onTap,
   });
@@ -29,10 +35,13 @@ class LevelTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final locked = state == LevelTileState.locked;
+    final showStars = state == LevelTileState.completed && stars > 0;
     final face = _faces[state]!;
     final shape = LevelWorlds.shapeFor(levelId);
     final label = locked
         ? 'Level $levelId, locked'
+        : showStars
+        ? 'Level $levelId, $shape, completed, $stars of 3 stars'
         : state == LevelTileState.completed
         ? 'Level $levelId, $shape, completed'
         : 'Level $levelId, $shape';
@@ -78,6 +87,16 @@ class LevelTile extends StatelessWidget {
                       ),
               ),
             ),
+            for (var i = 0; i < 3; i++)
+              Positioned(
+                left: width * (0.5 + (i - 1) * 0.28 - 0.135),
+                top: width * 0.965,
+                child: GameStar(
+                  size: width * 0.27,
+                  earned: showStars && i < stars,
+                  onLight: true,
+                ),
+              ),
           ],
         ),
       ),
@@ -120,9 +139,9 @@ class LevelTile extends StatelessWidget {
       lip: Color(0xFF3A49C2),
     ),
     LevelTileState.current: _Face(
-      top: Color(0xFFFFD25E),
-      bottom: Color(0xFFF7A928),
-      lip: Color(0xFFC77700),
+      top: Color(0xFF8BE06A),
+      bottom: Color(0xFF55BF45),
+      lip: Color(0xFF34902F),
     ),
     LevelTileState.open: _Face(
       top: Color(0xFFA08CFF),
@@ -145,7 +164,7 @@ class _Face {
   const _Face({required this.top, required this.bottom, required this.lip});
 }
 
-/// White rim and a raised, glossy face. No blurs, so long lists
+/// Star tray, white rim and a raised, glossy face. No blurs, so long lists
 /// scroll smoothly.
 class _TilePainter extends CustomPainter {
   final _Face face;
@@ -153,6 +172,7 @@ class _TilePainter extends CustomPainter {
   const _TilePainter(this.face);
 
   static const _edge = Color(0xFFB9C2EE);
+  static const _tray = Color(0xFFF3F6FF);
 
   static Path _squircle(Rect rect) => ContinuousRectangleBorder(
     borderRadius: BorderRadius.circular(rect.width * 0.72),
@@ -164,6 +184,17 @@ class _TilePainter extends CustomPainter {
     final white = Paint()..color = Colors.white;
     final edge = Paint()..color = _edge;
     final drop = w * 0.035;
+
+    // The card sits on top of the tray.
+    final tray = RRect.fromLTRBR(
+      w * 0.01,
+      w * 0.78,
+      w * 0.99,
+      w * 1.24,
+      Radius.circular(w * 0.15),
+    );
+    canvas.drawRRect(tray.shift(Offset(0, drop)), edge);
+    canvas.drawRRect(tray, Paint()..color = _tray);
 
     final rim = _squircle(Rect.fromLTWH(0, 0, w, w * 0.95));
     canvas.drawPath(rim.shift(Offset(0, drop * 0.8)), edge);

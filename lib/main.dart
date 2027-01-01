@@ -12,6 +12,7 @@ import 'core/route_observer.dart';
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/achievements/achievements_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/level_select/level_select_screen.dart';
 import 'screens/game/game_screen.dart';
@@ -58,7 +59,7 @@ Future<void> main() async {
   _initAdsWhenAllowed();
   // Google Play Games v2 silent sign-in; the game never waits on it.
   unawaited(PlayGamesService.instance.initialize());
-  // Google Play in-app update check (once per launch, after startup).
+  // Google Play update check after startup, and on later returns to the app.
   AppUpdateService.instance.start();
 }
 
@@ -129,6 +130,7 @@ class ArrowEscapeApp extends StatelessWidget {
       themeMode: ThemeMode.light,
       navigatorObservers: [
         appRouteObserver,
+        AppUpdateService.navigatorObserver,
         if (analytics != null)
           FirebaseAnalyticsObserver(analytics: analytics),
       ],
@@ -141,12 +143,8 @@ class ArrowEscapeApp extends StatelessWidget {
       routes: {
         '/splash': (context) => const SplashScreen(),
         '/home': (context) => const HomeScreen(),
-        '/level_select': (context) {
-          final args = ModalRoute.of(context)!.settings.arguments;
-          return LevelSelectScreen(
-            showAchievements: args is Map && args['achievements'] == true,
-          );
-        },
+        '/level_select': (context) => const LevelSelectScreen(),
+        '/achievements': (context) => const AchievementsScreen(),
         '/game': (context) {
           final args = ModalRoute.of(context)!.settings.arguments as Map<String, dynamic>?;
           return GameScreen(

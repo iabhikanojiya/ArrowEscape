@@ -8,6 +8,7 @@ import '../../services/achievements/achievement_service.dart';
 import '../../widgets/app_motion.dart';
 import '../../widgets/coin_3d.dart';
 import '../../widgets/coin_flight.dart';
+import '../../widgets/game_star.dart';
 
 const Color _goldDeep = Color(0xFFE89B1C);
 const Color _navy = Color(0xFF1B2263);
@@ -31,7 +32,7 @@ IconData _iconFor(AchievementDef def) {
   return Icons.star_rounded;
 }
 
-/// Achievements tab of the Level screen. Stateless about storage: the parent
+/// Scrolling content of the Achievements screen. Stateless about storage: the parent
 /// loads [achievements] and performs claims through [onClaim].
 class AchievementsView extends StatefulWidget {
   final List<AchievementStatus> achievements;
@@ -116,7 +117,7 @@ class _AchievementsViewState extends State<AchievementsView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
       children: [
-        appear(_SummaryCard(achievements: achievements)),
+        appear(_TrophyHero(achievements: achievements)),
         if (ready.isNotEmpty) ...[
           _SectionHeader(
             label: 'READY TO CLAIM',
@@ -314,11 +315,11 @@ class _IconPlate extends StatelessWidget {
   );
 }
 
-/// Overall progress, and the coins waiting to be claimed.
-class _SummaryCard extends StatelessWidget {
+/// Floating trophy with overall progress and the coins waiting to be claimed.
+class _TrophyHero extends StatelessWidget {
   final List<AchievementStatus> achievements;
 
-  const _SummaryCard({required this.achievements});
+  const _TrophyHero({required this.achievements});
 
   @override
   Widget build(BuildContext context) {
@@ -329,66 +330,89 @@ class _SummaryCard extends StatelessWidget {
     final waiting = achievements
         .where((a) => a.state == AchievementState.claimable)
         .fold<int>(0, (sum, a) => sum + a.def.reward);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF7B6BF5), Color(0xFF5B6FF5)],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(color: Color(0xFF3541B8), offset: Offset(0, 6)),
-        ],
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.emoji_events_rounded,
-            size: 64,
-            color: const Color(0xFFFFD04A),
-            shadows: _outlined(const Color(0xFFA85A00), 1.4),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      children: [
+        ExcludeSemantics(
+          child: SizedBox(
+            width: 230,
+            height: 124,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                const Text(
-                  'Unlocked',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontFamily: AppTheme.displayFont,
-                    fontWeight: FontWeight.w400,
-                    color: Colors.white,
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      colors: [Color(0x33FFE27A), Color(0x00FFE27A)],
+                    ),
                   ),
+                  child: SizedBox.expand(),
                 ),
-                const SizedBox(height: 5),
-                _ProgressBar(
-                  done: earned,
-                  total: total,
-                  colors: const [Color(0xFFFFE27A), Color(0xFFF9A826)],
+                const Positioned(
+                  left: 18,
+                  top: 50,
+                  child: GameStar(size: 38, earned: true),
                 ),
-                const SizedBox(height: 7),
-                Text(
-                  waiting > 0
-                      ? '$waiting coins ready to claim'
-                      : earned == total
-                      ? 'Every achievement collected!'
-                      : 'Clear a world to earn '
-                            '+${AchievementService.categoryReward}',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+                const Positioned(
+                  right: 18,
+                  top: 50,
+                  child: GameStar(size: 38, earned: true),
+                ),
+                AmbientLoop(
+                  period: const Duration(milliseconds: 2800),
+                  builder: (_, loop) => AnimatedBuilder(
+                    animation: loop,
+                    builder: (_, child) => Transform.translate(
+                      offset: Offset(0, math.sin(loop.value * math.pi * 2) * 4),
+                      child: child,
+                    ),
+                    child: Icon(
+                      Icons.emoji_events_rounded,
+                      size: 112,
+                      color: const Color(0xFFFFD04A),
+                      shadows: _outlined(const Color(0xFFA85A00), 2.4),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '$earned of $total unlocked',
+            style: const TextStyle(
+              fontSize: 25,
+              fontFamily: AppTheme.displayFont,
+              fontWeight: FontWeight.w400,
+              color: Colors.white,
+              shadows: [Shadow(color: _navy, offset: Offset(0, 2.5))],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ExcludeSemantics(
+          child: _ProgressBar(
+            done: earned,
+            total: total,
+            colors: const [Color(0xFFFFE27A), Color(0xFFF9A826)],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          waiting > 0
+              ? '$waiting coins ready to claim'
+              : earned == total
+              ? 'Every achievement collected!'
+              : 'Clear a world to earn +${AchievementService.categoryReward}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -412,31 +436,45 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(2, 24, 2, 10),
       child: Row(
         children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontFamily: AppTheme.displayFont,
-              fontWeight: FontWeight.w400,
-              letterSpacing: 0.6,
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
               color: color,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            child: Icon(icon, size: 15, color: Colors.white),
+          ),
+          const SizedBox(width: 9),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontFamily: AppTheme.displayFont,
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 0.6,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
+              color: _navy.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
               '$count',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                color: color,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
               ),
             ),
           ),

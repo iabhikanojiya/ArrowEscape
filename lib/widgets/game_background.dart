@@ -10,7 +10,10 @@ class GameBackground extends StatelessWidget {
   /// Slowly turns the rays. Off where the player needs a calm screen.
   final bool turning;
 
-  const GameBackground({super.key, this.turning = false});
+  /// Brightness of the rays and the round glow behind them, 0 to 1.
+  final double glow;
+
+  const GameBackground({super.key, this.turning = false, this.glow = 1});
 
   @override
   Widget build(BuildContext context) {
@@ -39,8 +42,8 @@ class GameBackground extends StatelessWidget {
                     active: turning,
                     builder: (_, loop) => RotationTransition(
                       turns: loop,
-                      child: const RepaintBoundary(
-                        child: CustomPaint(painter: _RaysPainter()),
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _RaysPainter(glow)),
                       ),
                     ),
                   ),
@@ -55,7 +58,12 @@ class GameBackground extends StatelessWidget {
 }
 
 class _RaysPainter extends CustomPainter {
-  const _RaysPainter();
+  final double glow;
+
+  const _RaysPainter(this.glow);
+
+  Color _white(int alpha) =>
+      Colors.white.withAlpha((alpha * glow).round());
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -73,21 +81,21 @@ class _RaysPainter extends CustomPainter {
     canvas.drawPath(
       rays,
       Paint()
-        ..shader = const RadialGradient(
-          colors: [Color(0x17FFFFFF), Color(0x09FFFFFF), Color(0x00FFFFFF)],
-          stops: [0, 0.6, 1],
+        ..shader = RadialGradient(
+          colors: [_white(0x17), _white(0x09), _white(0)],
+          stops: const [0, 0.6, 1],
         ).createShader(bounds),
     );
     canvas.drawCircle(
       center,
       r * 0.5,
       Paint()
-        ..shader = const RadialGradient(
-          colors: [Color(0x2EFFFFFF), Color(0x00FFFFFF)],
+        ..shader = RadialGradient(
+          colors: [_white(0x2E), _white(0)],
         ).createShader(Rect.fromCircle(center: center, radius: r * 0.5)),
     );
   }
 
   @override
-  bool shouldRepaint(_RaysPainter old) => false;
+  bool shouldRepaint(_RaysPainter old) => old.glow != glow;
 }
